@@ -221,9 +221,11 @@ La aplicación está desplegada en modo **Demo / bajo costo** en el proyecto **`
 - **Sonda de salud en barra superior:** Google Cloud Run reserva `/healthz` en su borde con `404`; por eso [frontend/src/App.tsx](frontend/src/App.tsx) valida `API OK` y `BD OK` primero con `/readyz` y usa `/healthz` solo como fallback.
 - **Dar de baja la demo (volver a costo \$0):**
   ```powershell
-  gcloud run services delete aurora-frontend aurora-api --region=southamerica-west1 --project=gdp-event-vody4v --quiet
-  gcloud run jobs delete aurora-migrator --region=southamerica-west1 --project=gdp-event-vody4v --quiet
-  gcloud sql instances delete aurora-pg18 --project=gdp-event-vody4v --quiet
+  $REGION = "southamerica-west1"
+  $PROJECT_ID = "<TU_PROJECT_ID>"
+  gcloud run services delete aurora-frontend aurora-api --region $REGION --project $PROJECT_ID --quiet
+  gcloud run jobs delete aurora-migrator --region $REGION --project $PROJECT_ID --quiet
+  gcloud sql instances delete aurora-pg18 --project $PROJECT_ID --quiet
   ```
 
 ---
