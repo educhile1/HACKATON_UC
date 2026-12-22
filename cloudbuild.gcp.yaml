@@ -1,0 +1,40 @@
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'build-api'
+    args:
+      - 'build'
+      - '--target'
+      - 'api'
+      - '-t'
+      - 'southamerica-west1-docker.pkg.dev/$PROJECT_ID/aurora/api:latest'
+      - '.'
+
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'build-migrator'
+    args:
+      - 'build'
+      - '--target'
+      - 'migrator'
+      - '-t'
+      - 'southamerica-west1-docker.pkg.dev/$PROJECT_ID/aurora/migrator:latest'
+      - '.'
+
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'build-frontend'
+    args:
+      - 'buildx'
+      - 'build'
+      - '--target'
+      - 'runtime-local'
+      - '--build-context'
+      - 'dist=./frontend/dist'
+      - '-f'
+      - './frontend/Dockerfile'
+      - '-t'
+      - 'southamerica-west1-docker.pkg.dev/$PROJECT_ID/aurora/frontend:latest'
+      - '--push'
+      - './frontend'
+
+images:
+  - 'southamerica-west1-docker.pkg.dev/$PROJECT_ID/aurora/api:latest'
+  - 'southamerica-west1-docker.pkg.dev/$PROJECT_ID/aurora/migrator:latest'

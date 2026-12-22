@@ -628,14 +628,14 @@ select:focus {
   border: 1px solid var(--border);
   border-left: 5px solid var(--primary);
   border-radius: var(--radius-card);
-  padding: 1.75rem 1.85rem;
-  margin-bottom: 1.5rem;
+  padding: 1.15rem 1.5rem;
+  margin-bottom: 1.15rem;
   box-shadow: var(--shadow-card);
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 1.25rem;
+  gap: 1rem;
 }
 
 .portal-hero-text {
@@ -644,20 +644,20 @@ select:focus {
 
 .portal-kicker {
   display: inline-block;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--primary);
   background: var(--primary-soft);
-  padding: 0.2rem 0.65rem;
+  padding: 0.18rem 0.6rem;
   border-radius: 999px;
-  margin-bottom: 0.6rem;
+  margin-bottom: 0.4rem;
 }
 
 .portal-hero h1 {
-  margin: 0 0 0.4rem;
-  font-size: 1.7rem;
+  margin: 0 0 0.2rem;
+  font-size: 1.55rem;
   line-height: 1.2;
   color: var(--navy);
   letter-spacing: -0.02em;
@@ -665,37 +665,41 @@ select:focus {
 
 .portal-hero p {
   margin: 0;
-  font-size: 0.96rem;
+  font-size: 0.92rem;
   color: var(--text-muted);
 }
 
 .portal-meta {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  min-width: 220px;
+  gap: 0.4rem;
+  flex-shrink: 0;
 }
 
 .portal-meta-item {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.45rem 0.75rem;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+  padding: 0.55rem 1rem;
   background: var(--bg-page);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 0.82rem;
+  border-radius: 10px;
 }
 
 .portal-meta-item span {
+  font-size: 0.72rem;
   color: var(--text-muted);
   font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .portal-meta-item strong {
+  font-size: 1.08rem;
   color: var(--navy);
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
 }
 
 .mode-grid {

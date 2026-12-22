@@ -1,0 +1,82 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: aurora-api
+  labels:
+    cloud.googleapis.com/location: southamerica-west1
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "2"
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/container-dependencies: '{"api":["cloud-sql-proxy"]}'
+    spec:
+      serviceAccountName: 131876034273-compute@developer.gserviceaccount.com
+      containerConcurrency: 40
+      timeoutSeconds: 60
+      containers:
+        - name: api
+          image: southamerica-west1-docker.pkg.dev/gdp-event-vody4v/aurora/api:latest
+          ports:
+            - name: http1
+              containerPort: 8080
+          env:
+            - name: APP_ENV
+              value: staging
+            - name: AUTH_MODE
+              value: dev_mock
+            - name: TRUST_PROXY_HEADERS
+              value: "true"
+            - name: DB_AUTH_PROVIDER
+              value: env
+            - name: DB_HOST
+              value: 127.0.0.1
+            - name: DB_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              value: hackaton_uc
+            - name: DB_RUNTIME_USER
+              value: app_runtime
+            - name: DB_SSLMODE
+              value: disable
+            - name: TZ
+              value: America/Santiago
+            - name: PGTZ
+              value: America/Santiago
+            - name: APP_REFERENCE_TIME
+              value: "2026-12-16T12:00:00-03:00"
+            - name: ALLOW_CLOCK_SIMULATION
+              value: "true"
+            - name: DB_RUNTIME_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: aurora-db-runtime-pass
+                  key: latest
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi
+        - name: cloud-sql-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.3
+          args:
+            - "--address=127.0.0.1"
+            - "--port=5432"
+            - "--health-check"
+            - "--http-address=0.0.0.0"
+            - "--http-port=9090"
+            - "gdp-event-vody4v:southamerica-west1:aurora-pg18"
+          startupProbe:
+            httpGet:
+              path: /readiness
+              port: 9090
+            initialDelaySeconds: 1
+            periodSeconds: 2
+            failureThreshold: 15
+          resources:
+            limits:
+              cpu: "0.5"
+              memory: 256Mi

@@ -35,19 +35,23 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    void getHealthz()
-      .then(() => {
-        if (active) setHealth('ok');
-      })
-      .catch(() => {
-        if (active) setHealth('error');
-      });
     void getReadyz()
       .then(() => {
-        if (active) setReady('ok');
+        if (!active) return;
+        setHealth('ok');
+        setReady('ok');
       })
       .catch(() => {
-        if (active) setReady('error');
+        if (!active) return;
+        setReady('error');
+        // Google Cloud Run reserves /healthz at its edge; fallback only distinguishes API-up vs DB-down locally.
+        void getHealthz()
+          .then(() => {
+            if (active) setHealth('ok');
+          })
+          .catch(() => {
+            if (active) setHealth('error');
+          });
       });
     return () => {
       active = false;
@@ -93,25 +97,13 @@ export function App() {
               <section className="portal-hero">
                 <div className="portal-hero-text">
                   <span className="portal-kicker">Red de Salud Ambulatoria · Chile</span>
-                  <h1>Gestión de Agenda Ambulatoria y Lista de Espera</h1>
-                  <p>
-                    Plataforma clínica para reducir el ausentismo (no-show), reasignar cupos
-                    liberados con trazabilidad inmutable y priorizar recordatorios según la Norma
-                    Técnica N°231.
-                  </p>
+                  <h1>GALE AURORA</h1>
+                  <p>Plataforma clínica para reducir el ausentismo y reasignar cupos.</p>
                 </div>
                 <div className="portal-meta">
                   <div className="portal-meta-item">
                     <span>Fecha de corte</span>
                     <strong>16/12/2026</strong>
-                  </div>
-                  <div className="portal-meta-item">
-                    <span>Centros activos</span>
-                    <strong>CEN-01 · CEN-02</strong>
-                  </div>
-                  <div className="portal-meta-item">
-                    <span>Estándar</span>
-                    <strong>NT N°231</strong>
                   </div>
                 </div>
               </section>

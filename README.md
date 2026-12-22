@@ -1,10 +1,12 @@
-# Centro Médico Aurora — Agenda Ambulatoria y Lista de Espera (No-Show)
+# GALE AURORA — Agenda Ambulatoria y Lista de Espera (No-Show)
 
-Aplicación web full-stack endurecida para la gestión de **agenda ambulatoria por boxes**, **reducción del ausentismo (no-show)**, **reasignación trazable de cupos liberados** y **monitoreo ejecutivo en tiempo real**, alineada con la **Norma Técnica N°231** de Chile.
+Aplicación web full-stack endurecida (**Centro Médico Aurora**) para la gestión de **agenda ambulatoria por boxes**, **reducción del ausentismo (no-show)**, **reasignación trazable de cupos liberados** y **monitoreo ejecutivo en tiempo real**, alineada con la **Norma Técnica N°231** de Chile.
 
-Construida sobre **Go `1.27.5` (Distroless)**, **PostgreSQL `18.7-trixie` con TLS 1.3 Post-Cuántico (`X25519MLKEM768`)** y **React `19.3.1` + Vite `8.4.4` + TypeScript** servido por `nginx-unprivileged` (`UID 101`, sin Node.js ni `node_modules` en runtime). Lista para ejecutarse **100% en local con Docker Compose** y promoverse sin reescritura de código a **GCP**, **AWS** y **OCI**.
+Construida sobre **Go `1.27.5` (Distroless)**, **PostgreSQL `18.7-trixie` con TLS 1.3 Post-Cuántico (`X25519MLKEM768`)** y **React `19.3.1` + Vite `8.4.4` + TypeScript** servido por `nginx-unprivileged` (`UID 101`, sin Node.js ni `node_modules` en runtime). Lista para ejecutarse **100% en local con Docker Compose** y **desplegada en vivo en Google Cloud Platform (`southamerica-west1` — Santiago de Chile)**.
 
-> **Estado actual:** **Aplicación completa operativa y verificada** — migraciones **Goose `v20`** (`17` tablas en esquema `app`), API Go con suite de pruebas **`-race` y checks de seguridad 4/4 en verde**, frontend offline con **checks de seguridad 5/5 en verde** y **cero vulnerabilidades conocidas** en auditoría de dependencias.
+> **Demo en vivo (GCP Cloud Run):** **https://aurora-frontend-131876034273.southamerica-west1.run.app**
+>
+> **Estado actual:** **Aplicación completa operativa y verificada** — migraciones **Goose `v20`** (`17` tablas en esquema `app`), API Go con suite **`-race` y checks de seguridad 4/4 en verde**, frontend offline con **checks de seguridad 5/5 en verde**, imagen Nginx con **`0` CVEs `HIGH`/`CRITICAL` en Trivy** (`apk upgrade --no-cache`) y despliegue activo en **GCP Cloud Run + Cloud SQL PostgreSQL 18**.
 
 ---
 
@@ -191,6 +193,38 @@ docker exec -u postgres hackaton_uc_postgres rm -f /tmp/restore.dump
 ```
 
 *(Nota: si luego restauras `v19`, ejecuta `.\scripts\dev.ps1 migrate` para reaplicar `00020_r6_no_overlap_box.sql`.)*
+
+---
+
+## Despliegue Activo en GCP (`southamerica-west1` — Santiago de Chile)
+
+La aplicación está desplegada en modo **Demo / bajo costo** en el proyecto **`gdp-event-vody4v`** usando **Cloud Build**, **Artifact Registry**, **Secret Manager**, **Cloud SQL PostgreSQL 18** y **Cloud Run** (sin Docker Desktop local).
+
+| Recurso | Detalle |
+|---|---|
+| **Frontend (`aurora-frontend`)** | https://aurora-frontend-131876034273.southamerica-west1.run.app (`nginx-unprivileged` UID `101`, `apk upgrade --no-cache`, proxy HTTPS `/api/*`, `/auth/*` y `/readyz`) |
+| **Backend API (`aurora-api`)** | https://aurora-api-131876034273.southamerica-west1.run.app (Go `1.27.5` Distroless + sidecar `cloud-sql-proxy` en `127.0.0.1:5432`, health-check `/readiness:9090`, `scale-to-zero`) |
+| **Migrador (`aurora-migrator`)** | Cloud Run Job one-shot (`goose up`, **v20**) con sidecar `cloud-sql-proxy` |
+| **Base de Datos (`aurora-pg18`)** | Cloud SQL **PostgreSQL 18** (`db-f1-micro`, 10 GB SSD, `America/Santiago`, BD `hackaton_uc`, roles `app_migrator` y `app_runtime`, extensión `btree_gist`) |
+| **Artifact Registry** | `southamerica-west1-docker.pkg.dev/gdp-event-vody4v/aurora` (`api`, `migrator`, `frontend`) |
+| **Secret Manager** | `aurora-db-admin-pass`, `aurora-db-migrator-pass`, `aurora-db-runtime-pass` |
+
+### Manifiestos de despliegue GCP incluidos en el repo
+- [cloudbuild.gcp.yaml](cloudbuild.gcp.yaml): compila y sube las 3 imágenes (`api`, `migrator`, `frontend`) a Artifact Registry.
+- [cloudbuild.dbinit.yaml](cloudbuild.dbinit.yaml): endurecimiento inicial de `aurora-pg18` (`schema app`, `btree_gist`, `timezone=America/Santiago`, `DateStyle=SQL, DMY`, permisos mínimos).
+- [cloudrun-migrator.yaml](cloudrun-migrator.yaml): Cloud Run Job `aurora-migrator` + sidecar `cloud-sql-proxy`.
+- [cloudrun-api.yaml](cloudrun-api.yaml): Cloud Run Service `aurora-api` + sidecar `cloud-sql-proxy`.
+- [.gcloudignore](.gcloudignore): excluye secretos/cachés y permite subir `frontend/dist/` a Cloud Build.
+
+### Notas técnicas del despliegue en Cloud Run
+- **Proxy HTTPS en Nginx:** [frontend/nginx/default.conf.template](frontend/nginx/default.conf.template) ahora usa `proxy_pass ${BACKEND_ORIGIN};`, `proxy_ssl_server_name on;` y `Host $proxy_host;` para funcionar tanto en local (`http://api:8080` en [docker-compose.yml](docker-compose.yml)) como contra Cloud Run (`https://aurora-api-...run.app`).
+- **Sonda de salud en barra superior:** Google Cloud Run reserva `/healthz` en su borde con `404`; por eso [frontend/src/App.tsx](frontend/src/App.tsx) valida `API OK` y `BD OK` primero con `/readyz` y usa `/healthz` solo como fallback.
+- **Dar de baja la demo (volver a costo \$0):**
+  ```powershell
+  gcloud run services delete aurora-frontend aurora-api --region=southamerica-west1 --project=gdp-event-vody4v --quiet
+  gcloud run jobs delete aurora-migrator --region=southamerica-west1 --project=gdp-event-vody4v --quiet
+  gcloud sql instances delete aurora-pg18 --project=gdp-event-vody4v --quiet
+  ```
 
 ---
 

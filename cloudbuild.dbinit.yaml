@@ -1,0 +1,47 @@
+steps:
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    id: 'init-hardening'
+    entrypoint: 'bash'
+    secretEnv: ['PG_ADMIN_PASS']
+    args:
+      - '-c'
+      - |
+        set -euo pipefail
+        apt-get update -qq && apt-get install -y -qq postgresql-client curl >/dev/null
+        curl -sSL -o /usr/local/bin/cloud-sql-proxy https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.14.3/cloud-sql-proxy.linux.amd64
+        chmod +x /usr/local/bin/cloud-sql-proxy
+        /usr/local/bin/cloud-sql-proxy --port 5432 "${PROJECT_ID}:southamerica-west1:aurora-pg18" >/tmp/proxy.log 2>&1 &
+        PROXY_PID=$$!
+        trap "kill $$PROXY_PID 2>/dev/null || true" EXIT
+        for i in $$(seq 1 30); do
+          if pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1; then break; fi
+          sleep 1
+        done
+        export PGPASSWORD="$$PG_ADMIN_PASS"
+        psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d hackaton_uc <<'EOSQL'
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        GRANT app_migrator TO postgres;
+        GRANT app_runtime TO postgres;
+        REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+        GRANT CONNECT ON DATABASE hackaton_uc TO app_migrator, app_runtime;
+        CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION app_migrator;
+        GRANT USAGE ON SCHEMA app TO app_runtime;
+        ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA app GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_runtime;
+        ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA app GRANT USAGE, SELECT ON SEQUENCES TO app_runtime;
+        ALTER DATABASE hackaton_uc SET timezone TO 'America/Santiago';
+        ALTER DATABASE hackaton_uc SET DateStyle TO 'SQL, DMY';
+        ALTER ROLE app_migrator SET search_path = app;
+        ALTER ROLE app_runtime SET search_path = app;
+        ALTER ROLE app_migrator SET timezone TO 'America/Santiago';
+        ALTER ROLE app_runtime SET timezone TO 'America/Santiago';
+        ALTER ROLE app_migrator SET DateStyle TO 'SQL, DMY';
+        ALTER ROLE app_runtime SET DateStyle TO 'SQL, DMY';
+        ALTER ROLE app_runtime SET statement_timeout = '10s';
+        ALTER ROLE app_runtime SET idle_in_transaction_session_timeout = '15s';
+        ALTER ROLE app_runtime SET lock_timeout = '5s';
+        EOSQL
+        echo "HARDENING_AND_EXTENSION_DONE"
+availableSecrets:
+  secretManager:
+    - versionName: projects/$PROJECT_ID/secrets/aurora-db-admin-pass/versions/latest
+      env: PG_ADMIN_PASS
