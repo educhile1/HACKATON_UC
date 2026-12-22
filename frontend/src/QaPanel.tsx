@@ -9,10 +9,6 @@ interface CaseResult {
   readonly raw?: unknown;
 }
 
-interface QaPanelProps {
-  readonly onBack: () => void;
-}
-
 interface HttpCallResult {
   readonly status: number;
   readonly body: unknown;
@@ -53,13 +49,13 @@ function badgeClass(status: TestStatus): string {
 }
 
 function badgeLabel(status: TestStatus): string {
-  if (status === 'pass') return 'PASS';
-  if (status === 'fail') return 'FAIL';
-  if (status === 'running') return 'PROBANDO...';
-  return 'PENDIENTE';
+  if (status === 'pass') return '✓ PASS';
+  if (status === 'fail') return '✕ FAIL';
+  if (status === 'running') return '⏱ PROBANDO...';
+  return '● PENDIENTE';
 }
 
-export function QaPanel({ onBack }: QaPanelProps) {
+export function QaPanel() {
   const [results, setResults] = useState<Record<string, CaseResult>>({});
   const [runningAll, setRunningAll] = useState(false);
 
@@ -290,152 +286,226 @@ export function QaPanel({ onBack }: QaPanelProps) {
     );
   };
 
+  const renderMethodEndpoint = (method: 'GET' | 'POST', path: string) => (
+    <div className="qa-endpoint">
+      <span className={method === 'GET' ? 'qa-method qa-method-get' : 'qa-method qa-method-post'}>
+        {method}
+      </span>
+      <code>{path}</code>
+    </div>
+  );
+
+  const passedCount = Object.values(results).filter((r) => r.status === 'pass').length;
+  const failedCount = Object.values(results).filter((r) => r.status === 'fail').length;
+  const pendingCount = 6 - passedCount - failedCount;
+
   return (
-    <section>
-      <div className="qa-toolbar">
-        <button type="button" className="button-secondary" onClick={onBack}>
-          ← Volver al ingreso
-        </button>
-        <button type="button" disabled={runningAll} onClick={() => void runAllNonMutating()}>
-          {runningAll ? 'Ejecutando...' : 'Ejecutar CA1, CA3, CA4 y CA5'}
-        </button>
+    <section aria-label="Ejecutor de pruebas QA">
+      <article className="card qa-summary-bar">
+        <div className="qa-summary-left">
+          <div className="qa-summary-pills" aria-label="Resumen de resultados">
+            <span className="pill-info">6 casos</span>
+            {passedCount > 0 ? <span className="badge badge-ok">✓ {passedCount} PASS</span> : null}
+            {failedCount > 0 ? <span className="badge badge-err">✕ {failedCount} FAIL</span> : null}
+            <span className="badge badge-neutral">● {pendingCount} pendientes</span>
+          </div>
+          <p className="qa-summary-note">
+            Ejecución directa contra los endpoints REST del Backend Go. <strong>CA2</strong> solo se ejecuta con clic explícito porque escribe en BD.
+          </p>
+        </div>
+        <div className="qa-summary-actions">
+          {Object.keys(results).length > 0 ? (
+            <button type="button" className="btn btn-secondary" onClick={() => setResults({})}>
+              Limpiar
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={runningAll}
+            onClick={() => void runAllNonMutating()}
+          >
+            {runningAll ? 'Ejecutando...' : '▶ Ejecutar suite segura (CA1, CA3, CA4, CA5)'}
+          </button>
+        </div>
+      </article>
+
+      <div className="qa-grid">
+        <article className="card qa-card">
+          <div className="qa-card-top">
+            <div className="qa-tags">
+              <span className="qa-id-pill">CA1</span>
+              <span className="qa-rule-pill">R3 / R4</span>
+            </div>
+            <span className={badgeClass(results['CA1']?.status ?? 'idle')}>
+              {badgeLabel(results['CA1']?.status ?? 'idle')}
+            </span>
+          </div>
+          <h2 className="qa-title">Orden de candidatos en lista de espera</h2>
+          {renderMethodEndpoint('GET', '/api/v1/demo/agenda/centro/1/especialidad/3/candidatos?cita_id=68')}
+          <p className="qa-desc">
+            Cardiología en Centro 1 (<code>CIT-0068</code>). Excluye a <code>PAC-070</code> (Centro 2) y ordena: <code>PAC-022 → PAC-014 → PAC-031</code>.
+          </p>
+          <div className="qa-card-foot">
+            <button type="button" className="btn btn-primary" onClick={() => void runCA1()}>
+              Probar CA1
+            </button>
+          </div>
+          {renderResult('CA1')}
+        </article>
+
+        <article className="card qa-card">
+          <div className="qa-card-top">
+            <div className="qa-tags">
+              <span className="qa-id-pill">CA1-R4</span>
+              <span className="qa-rule-pill">R4</span>
+            </div>
+            <span className={badgeClass(results['CA1-R4']?.status ?? 'idle')}>
+              {badgeLabel(results['CA1-R4']?.status ?? 'idle')}
+            </span>
+          </div>
+          <h2 className="qa-title">Choque horario del paciente en Dermatología</h2>
+          {renderMethodEndpoint('GET', '/api/v1/demo/agenda/centro/1/especialidad/12/candidatos?cita_id=88')}
+          <p className="qa-desc">
+            <code>CIT-0088</code> (<code>17/12/2026 11:00:00</code>). Salta a <code>PAC-060</code> porque ya tiene <code>CIT-0086</code> a la misma hora y deja a <code>PAC-061</code> como 1°.
+          </p>
+          <div className="qa-card-foot">
+            <button type="button" className="btn btn-primary" onClick={() => void runCA1Derma()}>
+              Probar CA1-R4
+            </button>
+          </div>
+          {renderResult('CA1-R4')}
+        </article>
+
+        <article className="card qa-card">
+          <div className="qa-card-top">
+            <div className="qa-tags">
+              <span className="qa-id-pill">CA3</span>
+              <span className="qa-rule-pill">R2</span>
+            </div>
+            <span className={badgeClass(results['CA3']?.status ?? 'idle')}>
+              {badgeLabel(results['CA3']?.status ?? 'idle')}
+            </span>
+          </div>
+          <h2 className="qa-title">Cancelación con 30 minutos de anticipación</h2>
+          {renderMethodEndpoint('POST', '/api/v1/demo/agenda/evaluar-cancelacion')}
+          <p className="qa-desc">
+            <code>cita_inicio = 17/12/2026 10:00:00</code> y <code>cancelada_en = 17/12/2026 09:30:00</code>. Esperado: <code>cupo_liberado: false</code>.
+          </p>
+          <div className="qa-card-foot">
+            <button type="button" className="btn btn-primary" onClick={() => void runCA3()}>
+              Probar CA3
+            </button>
+          </div>
+          {renderResult('CA3')}
+        </article>
+
+        <article className="card qa-card">
+          <div className="qa-card-top">
+            <div className="qa-tags">
+              <span className="qa-id-pill">CA4</span>
+              <span className="qa-rule-pill">R1</span>
+            </div>
+            <span className={badgeClass(results['CA4']?.status ?? 'idle')}>
+              {badgeLabel(results['CA4']?.status ?? 'idle')}
+            </span>
+          </div>
+          <h2 className="qa-title">Rechazar transición inválida atendida → no_asistio</h2>
+          {renderMethodEndpoint('POST', '/api/v1/demo/agenda/validar-transicion')}
+          <p className="qa-desc">
+            <code>estado_actual = atendida</code>, <code>intento = no_asistio</code>. Esperado: <code>HTTP 409</code> con <code>resultado: &quot;rechazado&quot;</code>.
+          </p>
+          <div className="qa-card-foot">
+            <button type="button" className="btn btn-primary" onClick={() => void runCA4()}>
+              Probar CA4
+            </button>
+          </div>
+          {renderResult('CA4')}
+        </article>
+
+        <article className="card qa-card qa-card-wide">
+          <div className="qa-card-top">
+            <div className="qa-tags">
+              <span className="qa-id-pill">CA5</span>
+              <span className="qa-rule-pill">R7</span>
+            </div>
+            <span className={badgeClass(results['CA5']?.status ?? 'idle')}>
+              {badgeLabel(results['CA5']?.status ?? 'idle')}
+            </span>
+          </div>
+          <h2 className="qa-title">Riesgo de inasistencia de PAC-052 en 90 días</h2>
+          {renderMethodEndpoint('GET', '/api/v1/demo/pacientes/52/riesgo-inasistencia?fecha=16/12/2026')}
+          <p className="qa-desc">
+            Inasistencias registradas el <code>05/10/2026</code> y <code>20/11/2026</code>. Esperado: <code>riesgo_inasistencia: true</code>.
+          </p>
+          <div className="qa-card-foot">
+            <button type="button" className="btn btn-primary" onClick={() => void runCA5()}>
+              Probar CA5
+            </button>
+          </div>
+          {renderResult('CA5')}
+        </article>
+
+        <article className="card qa-card qa-card-wide qa-card-mutating">
+          <div className="qa-card-top">
+            <div className="qa-tags">
+              <span className="qa-id-pill qa-id-pill-teal">CA2</span>
+              <span className="qa-rule-pill">R5</span>
+              <span className="badge badge-warn">⚠ Escritura en BD</span>
+            </div>
+            <span className={badgeClass(results['CA2']?.status ?? 'idle')}>
+              {badgeLabel(results['CA2']?.status ?? 'idle')}
+            </span>
+          </div>
+          <h2 className="qa-title">Registrar respuesta de oferta y avanzar al siguiente</h2>
+          {renderMethodEndpoint('POST', `/api/v1/demo/ofertas-cupo/cita/${ca2CitaId}/responder`)}
+          <p className="qa-desc">
+            Registra la respuesta de forma inmutable en <code>app.ofertas_cupo</code>. Si rechaza o no contesta, avanza al siguiente candidato elegible de la lista.
+          </p>
+          <div className="qa-inputs">
+            <label className="filter-field">
+              <span>cita_id</span>
+              <input
+                type="text"
+                value={ca2CitaId}
+                onChange={(e) => setCa2CitaId(e.target.value)}
+                placeholder="cita_id"
+              />
+            </label>
+            <label className="filter-field">
+              <span>paciente_id</span>
+              <input
+                type="text"
+                value={ca2PacienteId}
+                onChange={(e) => setCa2PacienteId(e.target.value)}
+                placeholder="paciente_id"
+              />
+            </label>
+            <label className="filter-field">
+              <span>respuesta</span>
+              <input
+                type="text"
+                value={ca2Respuesta}
+                onChange={(e) => setCa2Respuesta(e.target.value)}
+                placeholder="acepta | rechaza | sin_respuesta"
+              />
+            </label>
+            <label className="filter-field">
+              <span>fecha_hora (DD/MM/YYYY HH:MM:SS)</span>
+              <input
+                type="text"
+                value={ca2FechaHora}
+                onChange={(e) => setCa2FechaHora(e.target.value)}
+                placeholder="DD/MM/YYYY HH:MM:SS"
+              />
+            </label>
+            <button type="button" className="btn btn-teal" onClick={() => void runCA2()}>
+              Ejecutar CA2 (POST)
+            </button>
+          </div>
+          {renderResult('CA2')}
+        </article>
       </div>
-
-      <article className="card qa-card">
-        <div className="qa-head">
-          <h2>CA1 — Orden de candidatos en lista de espera (R3 / R4)</h2>
-          <button type="button" onClick={() => void runCA1()}>
-            Probar CA1
-          </button>
-        </div>
-        <p className="qa-endpoint">
-          <code>GET /api/v1/demo/agenda/centro/1/especialidad/3/candidatos?cita_id=68</code>
-        </p>
-        <p className="kv">
-          <strong>Qué prueba:</strong> Cardiología en Centro 1 (<code>CIT-0068</code>). Excluye a{' '}
-          <code>PAC-070</code> (Centro 2) y ordena: <code>PAC-022 → PAC-014 → PAC-031</code>.
-        </p>
-        {renderResult('CA1')}
-      </article>
-
-      <article className="card qa-card">
-        <div className="qa-head">
-          <h2>CA1 (R4) — Choque horario del paciente en Dermatología</h2>
-          <button type="button" onClick={() => void runCA1Derma()}>
-            Probar CA1-R4
-          </button>
-        </div>
-        <p className="qa-endpoint">
-          <code>GET /api/v1/demo/agenda/centro/1/especialidad/12/candidatos?cita_id=88</code>
-        </p>
-        <p className="kv">
-          <strong>Qué prueba:</strong> <code>CIT-0088</code> (<code>17/12/2026 11:00:00</code>).
-          Salta a <code>PAC-060</code> porque ya tiene <code>CIT-0086</code> a la misma hora y
-          deja a <code>PAC-061</code> como 1°.
-        </p>
-        {renderResult('CA1-R4')}
-      </article>
-
-      <article className="card qa-card">
-        <div className="qa-head">
-          <h2>CA2 — Registrar respuesta de oferta y avanzar al siguiente (R5)</h2>
-          <button type="button" onClick={() => void runCA2()}>
-            Ejecutar CA2 (POST)
-          </button>
-        </div>
-        <p className="qa-endpoint">
-          <code>POST /api/v1/demo/ofertas-cupo/cita/{ca2CitaId}/responder</code>
-        </p>
-        <p className="kv">
-          <strong>Qué prueba:</strong> Registra la respuesta en <code>app.ofertas_cupo</code> (no se
-          puede borrar). Si rechaza o no contesta, avanza al siguiente de la lista.{' '}
-          <em>(No se ejecuta en el botón masivo porque escribe en BD.)</em>
-        </p>
-        <div className="form-row qa-inputs">
-          <input
-            type="text"
-            value={ca2CitaId}
-            onChange={(e) => setCa2CitaId(e.target.value)}
-            aria-label="cita_id"
-            placeholder="cita_id"
-          />
-          <input
-            type="text"
-            value={ca2PacienteId}
-            onChange={(e) => setCa2PacienteId(e.target.value)}
-            aria-label="paciente_id"
-            placeholder="paciente_id"
-          />
-          <input
-            type="text"
-            value={ca2Respuesta}
-            onChange={(e) => setCa2Respuesta(e.target.value)}
-            aria-label="respuesta"
-            placeholder="acepta | rechaza | sin_respuesta"
-          />
-          <input
-            type="text"
-            value={ca2FechaHora}
-            onChange={(e) => setCa2FechaHora(e.target.value)}
-            aria-label="fecha_hora"
-            placeholder="DD/MM/YYYY HH:MM:SS"
-          />
-        </div>
-        {renderResult('CA2')}
-      </article>
-
-      <article className="card qa-card">
-        <div className="qa-head">
-          <h2>CA3 — Cancelación con 30 minutos de anticipación (R2)</h2>
-          <button type="button" onClick={() => void runCA3()}>
-            Probar CA3
-          </button>
-        </div>
-        <p className="qa-endpoint">
-          <code>POST /api/v1/demo/agenda/evaluar-cancelacion</code>
-        </p>
-        <p className="kv">
-          <strong>Qué prueba:</strong> <code>cita_inicio = 17/12/2026 10:00:00</code> y{' '}
-          <code>cancelada_en = 17/12/2026 09:30:00</code>. Esperado:{' '}
-          <code>cupo_liberado: false</code>.
-        </p>
-        {renderResult('CA3')}
-      </article>
-
-      <article className="card qa-card">
-        <div className="qa-head">
-          <h2>CA4 — Rechazar transición inválida atendida → no_asistio (R1)</h2>
-          <button type="button" onClick={() => void runCA4()}>
-            Probar CA4
-          </button>
-        </div>
-        <p className="qa-endpoint">
-          <code>POST /api/v1/demo/agenda/validar-transicion</code>
-        </p>
-        <p className="kv">
-          <strong>Qué prueba:</strong> <code>estado_actual = atendida</code>,{' '}
-          <code>intento = no_asistio</code>. Esperado: <code>HTTP 409</code> con{' '}
-          <code>resultado: &quot;rechazado&quot;</code>.
-        </p>
-        {renderResult('CA4')}
-      </article>
-
-      <article className="card qa-card">
-        <div className="qa-head">
-          <h2>CA5 — Riesgo de inasistencia de PAC-052 en 90 días (R7)</h2>
-          <button type="button" onClick={() => void runCA5()}>
-            Probar CA5
-          </button>
-        </div>
-        <p className="qa-endpoint">
-          <code>GET /api/v1/demo/pacientes/52/riesgo-inasistencia?fecha=16/12/2026</code>
-        </p>
-        <p className="kv">
-          <strong>Qué prueba:</strong> Inasistencias del <code>05/10/2026</code> y{' '}
-          <code>20/11/2026</code>. Esperado: <code>riesgo_inasistencia: true</code>.
-        </p>
-        {renderResult('CA5')}
-      </article>
     </section>
   );
 }

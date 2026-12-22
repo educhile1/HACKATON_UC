@@ -2,10 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { DonutChart, GroupedBarChart, RecoveryGauge } from './Charts';
 
-interface JefaDashboardProps {
-  readonly onBack: () => void;
-}
-
 interface GrupoMetrics {
   readonly codigo: string;
   readonly nombre: string;
@@ -98,7 +94,14 @@ function estadoOfertaBadge(codigo: string): string {
   return 'badge badge-neutral';
 }
 
-export function JefaDashboard({ onBack }: JefaDashboardProps) {
+function estadoOfertaLabel(codigo: string, nombre: string): string {
+  if (codigo === 'aceptada') return `✓ ${nombre}`;
+  if (codigo === 'rechazada') return `✕ ${nombre}`;
+  if (codigo === 'sin_respuesta') return `⏱ ${nombre}`;
+  return `● ${nombre}`;
+}
+
+export function JefaDashboard() {
   const [centroId, setCentroId] = useState('');
   const [especialidadCodigo, setEspecialidadCodigo] = useState('');
   const [desde, setDesde] = useState('16/12/2026');
@@ -185,6 +188,15 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
     };
   }, [busquedaOferta, centroId, desde, especialidadCodigo, estadoOferta, hasta]);
 
+  function handleResetFilters() {
+    setCentroId('');
+    setEspecialidadCodigo('');
+    setDesde('16/12/2026');
+    setHasta('18/12/2026');
+    setEstadoOferta('');
+    setBusquedaOferta('');
+  }
+
   const totalImpactados =
     (resumen?.cupos_recuperados ?? 0) +
     (resumen?.perdidas.no_asistio ?? 0) +
@@ -192,26 +204,29 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
     (resumen?.perdidas.cancelada_a_tiempo_sin_recuperar ?? 0);
 
   return (
-    <section>
-      <div className="qa-toolbar">
-        <button type="button" className="button-secondary" onClick={onBack}>
-          ← Volver al ingreso
-        </button>
-        <button type="button" disabled={loading} onClick={() => void loadData()}>
-          {loading ? 'Actualizando...' : '↻ Actualizar en tiempo real'}
-        </button>
-      </div>
-
-      <article className="card card-elevated">
+    <section aria-label="Dashboard de la Jefa del Centro">
+      <article className="card jefa-filters-card">
         <div className="section-head">
           <h2>Filtros Globales</h2>
-          {resumen ? (
-            <span className="pill-info">
-              Corte: {resumen.fecha_referencia} · {resumen.total_citas} citas
-            </span>
-          ) : null}
+          <div className="jefa-head-meta">
+            {resumen ? (
+              <span className="pill-info">
+                ● Corte: {resumen.fecha_referencia} · {resumen.total_citas} citas
+              </span>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              aria-label="Actualizar métricas"
+              title="Actualizar métricas"
+              disabled={loading}
+              onClick={() => void loadData()}
+            >
+              ↻
+            </button>
+          </div>
         </div>
-        <div className="filter-grid">
+        <div className="filter-grid filter-grid-jefa">
           <label className="filter-field">
             <span>Centro</span>
             <select value={centroId} onChange={(e) => setCentroId(e.target.value)}>
@@ -253,32 +268,49 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
               placeholder="18/12/2026"
             />
           </label>
+          <div className="filter-actions">
+            <button type="button" className="btn btn-secondary" onClick={handleResetFilters}>
+              Limpiar
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={loading}
+              onClick={() => void loadData()}
+            >
+              Aplicar Filtros
+            </button>
+          </div>
         </div>
-        {errorMsg ? <div className="problem-box">{errorMsg}</div> : null}
+        {errorMsg ? (
+          <div className="problem-box" role="alert">
+            ⚠ {errorMsg}
+          </div>
+        ) : null}
       </article>
 
       {resumen ? (
         <>
-          <section className="kpi-grid">
-            <article className="card kpi-card kpi-blue">
+          <section className="kpi-grid" aria-label="Indicadores principales">
+            <article className="card kpi-card kpi-purple">
               <div className="kpi-top">
                 <span className="kpi-label">Cupos Liberados (≥ 60 min)</span>
-                <span className="kpi-chip chip-blue">R2</span>
+                <span className="kpi-chip chip-purple">R2</span>
               </div>
               <strong className="kpi-value">{resumen.cupos_liberados}</strong>
               <span className="kpi-foot">Disponibles para reasignar</span>
             </article>
 
-            <article className="card kpi-card kpi-ok">
+            <article className="card kpi-card kpi-teal">
               <div className="kpi-top">
                 <span className="kpi-label">Cupos Recuperados</span>
-                <span className="kpi-chip chip-ok">R5</span>
+                <span className="kpi-chip chip-teal">R5</span>
               </div>
               <strong className="kpi-value">{resumen.cupos_recuperados}</strong>
               <span className="kpi-foot">Aceptados desde lista de espera</span>
             </article>
 
-            <article className="card kpi-card kpi-teal kpi-gauge-card">
+            <article className="card kpi-card kpi-navy kpi-gauge-card">
               <div>
                 <span className="kpi-label">Tasa de Recuperación</span>
                 <span className="kpi-foot">Recuperados / Liberados</span>
@@ -297,7 +329,7 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
           </section>
 
           <section className="charts-grid">
-            <article className="card card-elevated">
+            <article className="card">
               <DonutChart
                 title="Distribución de Pérdidas y Recuperación"
                 centerValue={String(totalImpactados)}
@@ -307,19 +339,19 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
                   {
                     label: 'Cancelada tardía (< 60m)',
                     value: resumen.perdidas.cancelada_tardia_lt_60,
-                    color: '#f59e0b',
+                    color: '#f2a900',
                   },
                   {
                     label: 'Sin recuperar (≥ 60m)',
                     value: resumen.perdidas.cancelada_a_tiempo_sin_recuperar,
-                    color: '#2563eb',
+                    color: '#6b1f7c',
                   },
-                  { label: 'Recuperados', value: resumen.cupos_recuperados, color: '#16a34a' },
+                  { label: 'Recuperados', value: resumen.cupos_recuperados, color: '#007a70' },
                 ]}
               />
             </article>
 
-            <article className="card card-elevated">
+            <article className="card">
               <GroupedBarChart
                 title="Desglose por Especialidad (NT N°231)"
                 data={resumen.por_especialidad.map((g) => ({
@@ -332,7 +364,7 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
             </article>
           </section>
 
-          <article className="card card-elevated">
+          <article className="card">
             <h2>Detalle por Especialidad y Centro</h2>
             <div className="table-wrap">
               <table className="dash-table">
@@ -350,7 +382,9 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
                 <tbody>
                   {resumen.por_especialidad.length === 0 ? (
                     <tr>
-                      <td colSpan={7}>Sin datos para los filtros seleccionados.</td>
+                      <td colSpan={7} className="empty-cell">
+                        Sin datos para los filtros seleccionados.
+                      </td>
                     </tr>
                   ) : (
                     resumen.por_especialidad.map((g) => (
@@ -360,7 +394,7 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
                         </td>
                         <td>{g.total_citas}</td>
                         <td>
-                          <span className="pill-num pill-blue">{g.cupos_liberados}</span>
+                          <span className="pill-num pill-purple">{g.cupos_liberados}</span>
                         </td>
                         <td>
                           <span className="pill-num pill-ok">{g.cupos_recuperados}</span>
@@ -378,7 +412,6 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
             </div>
 
             <div className="table-wrap">
-              <h3>Resumen por Centro</h3>
               <table className="dash-table">
                 <thead>
                   <tr>
@@ -394,7 +427,9 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
                 <tbody>
                   {resumen.por_centro.length === 0 ? (
                     <tr>
-                      <td colSpan={7}>Sin datos para los filtros seleccionados.</td>
+                      <td colSpan={7} className="empty-cell">
+                        Sin datos para los filtros seleccionados.
+                      </td>
                     </tr>
                   ) : (
                     resumen.por_centro.map((g) => (
@@ -420,19 +455,24 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
         </>
       ) : null}
 
-      <article className="card card-elevated">
+      <article className="card">
         <div className="section-head">
           <h2>Historial Inmutable de Ofertas (Auditoría R5)</h2>
-          <span className="badge badge-neutral">Solo lectura</span>
+          <span className="badge badge-neutral">● Solo lectura</span>
         </div>
-        <div className="form-row dash-search">
+        <div className="form-row">
           <input
             type="text"
             value={busquedaOferta}
             onChange={(e) => setBusquedaOferta(e.target.value)}
+            aria-label="Buscar oferta por paciente o cita"
             placeholder="Buscar por paciente (ej. PAC-022) o cita (CIT-0068)"
           />
-          <select value={estadoOferta} onChange={(e) => setEstadoOferta(e.target.value)}>
+          <select
+            value={estadoOferta}
+            onChange={(e) => setEstadoOferta(e.target.value)}
+            aria-label="Filtrar por estado de respuesta"
+          >
             <option value="">Todos los estados</option>
             <option value="aceptada">Aceptada</option>
             <option value="rechazada">Rechazada</option>
@@ -472,7 +512,9 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
                     <td>{o.numero_identificador}</td>
                     <td>{o.prioridad_nombre}</td>
                     <td>
-                      <span className={estadoOfertaBadge(o.estado_codigo)}>{o.estado_nombre}</span>
+                      <span className={estadoOfertaBadge(o.estado_codigo)}>
+                        {estadoOfertaLabel(o.estado_codigo, o.estado_nombre)}
+                      </span>
                     </td>
                     <td>{o.gestionado_por}</td>
                   </tr>
@@ -483,10 +525,10 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
         </div>
       </article>
 
-      <article className="card card-elevated">
+      <article className="card">
         <div className="section-head">
           <h2>Recordatorios Priorizados (Regla R7)</h2>
-          <span className="badge badge-err">{recordatorios.length} en riesgo</span>
+          <span className="badge badge-err">⚠ {recordatorios.length} en riesgo</span>
         </div>
         <p className="kv">
           Próximas citas <code>agendada</code> o <code>confirmada</code> de pacientes con{' '}
@@ -508,7 +550,9 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
             <tbody>
               {recordatorios.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>Sin próximas citas de riesgo para estos filtros.</td>
+                  <td colSpan={7} className="empty-cell">
+                    Sin próximas citas de riesgo para estos filtros.
+                  </td>
                 </tr>
               ) : (
                 recordatorios.map((rec) => (
@@ -526,7 +570,7 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
                       <span className="pill-num pill-err">{rec.inasistencias_ultimos_90_dias}</span>
                     </td>
                     <td>
-                      <span className="badge badge-err">Riesgo de inasistencia</span>
+                      <span className="badge badge-err">⚠ Riesgo de inasistencia</span>
                     </td>
                   </tr>
                 ))

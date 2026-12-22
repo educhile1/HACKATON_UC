@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-interface SecretariaPanelProps {
-  readonly onBack: () => void;
-}
-
 interface RegionItem {
   readonly region_codigo: number;
   readonly region_nombre: string;
@@ -101,16 +97,16 @@ for (let h = 9; h <= 19; h++) {
   }
 }
 
-const VALID_ACTIONS: Record<string, Array<{ label: string; codigo: string; variant?: string }>> = {
+const VALID_ACTIONS: Record<string, Array<{ label: string; codigo: string; variant: string }>> = {
   agendada: [
     { label: 'Confirmar', codigo: 'confirmada', variant: 'btn-teal' },
     { label: 'Cancelar', codigo: 'cancelada', variant: 'btn-danger-outline' },
-    { label: 'No Asistió', codigo: 'no_asistio', variant: 'button-secondary' },
+    { label: 'No Asistió', codigo: 'no_asistio', variant: 'btn-secondary' },
   ],
   confirmada: [
-    { label: 'Registrar Llegada', codigo: 'llego', variant: 'btn-teal' },
+    { label: 'Llegó', codigo: 'llego', variant: 'btn-teal' },
     { label: 'Cancelar', codigo: 'cancelada', variant: 'btn-danger-outline' },
-    { label: 'No Asistió', codigo: 'no_asistio', variant: 'button-secondary' },
+    { label: 'No Asistió', codigo: 'no_asistio', variant: 'btn-secondary' },
   ],
   llego: [{ label: 'Marcar Atendida', codigo: 'atendida', variant: 'btn-ok' }],
   atendida: [],
@@ -134,11 +130,24 @@ function formatNT231(code: number, name: string): string {
 
 function stateBadgeClass(codigo: string): string {
   if (codigo === 'atendida') return 'badge badge-ok';
-  if (codigo === 'confirmada') return 'badge badge-blue';
+  if (codigo === 'confirmada') return 'badge badge-info';
   if (codigo === 'llego') return 'badge badge-teal';
-  if (codigo === 'cancelada') return 'badge badge-err';
+  if (codigo === 'cancelada') return 'badge badge-primary';
   if (codigo === 'no_asistio') return 'badge badge-warn';
+  if (codigo === 'aceptada') return 'badge badge-ok';
+  if (codigo === 'rechazada') return 'badge badge-err';
+  if (codigo === 'sin_respuesta') return 'badge badge-warn';
   return 'badge badge-neutral';
+}
+
+function stateBadgeIcon(codigo: string): string {
+  if (codigo === 'atendida' || codigo === 'aceptada') return '✔';
+  if (codigo === 'confirmada') return '✓';
+  if (codigo === 'llego') return '→';
+  if (codigo === 'cancelada' || codigo === 'rechazada') return '✕';
+  if (codigo === 'no_asistio') return '⚠';
+  if (codigo === 'sin_respuesta') return '⏱';
+  return '●';
 }
 
 function shortTime(fechaHora: string): string {
@@ -165,10 +174,11 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
+export function SecretariaPanel() {
   const [secretaria, setSecretaria] = useState(SECRETARIAS[0] ?? 'María González (Admisión)');
   const [refClock, setRefClock] = useState('16/12/2026 10:15:00');
   const [fecha, setFecha] = useState('16/12/2026');
+  const [showSedeFilters, setShowSedeFilters] = useState(false);
 
   // Territorial cascade
   const [regiones, setRegiones] = useState<RegionItem[]>([]);
@@ -337,7 +347,7 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
       });
       setToast({
         kind: 'ok',
-        msg: `${cita.cita_codigo} actualizada a "${updated.estado_nombre}" por ${secretaria}.`,
+        msg: `✓ ${cita.cita_codigo} actualizada a "${updated.estado_nombre}" por ${secretaria}.`,
       });
       await loadAgenda();
       if (selectedCita?.cita_id === cita.cita_id) {
@@ -372,12 +382,15 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
         }),
       });
       if (res.cita_reasignada) {
-        setToast({ kind: 'ok', msg: `${cita.cita_codigo} reasignada exitosamente (${secretaria}).` });
+        setToast({
+          kind: 'ok',
+          msg: `✓ ${cita.cita_codigo} reasignada exitosamente (${secretaria}).`,
+        });
       } else {
         const sig = res.siguiente_oferta?.numero_identificador ?? 'ninguno disponible';
         setToast({
           kind: 'ok',
-          msg: `Respuesta registrada (${res.total_ofertas_cita} ofertas). Siguiente: ${sig}.`,
+          msg: `✓ Respuesta registrada (${res.total_ofertas_cita} ofertas). Siguiente: ${sig}.`,
         });
       }
       await loadAgenda();
@@ -395,6 +408,11 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
     const nextIdx = idx === -1 ? 0 : Math.max(0, Math.min(FECHAS_DISPONIBLES.length - 1, idx + delta));
     const next = FECHAS_DISPONIBLES[nextIdx];
     if (next) setFecha(next);
+  }
+
+  function handleResetQuickFilters() {
+    setSearch('');
+    setFilter('todas');
   }
 
   const allCitas = useMemo(
@@ -446,128 +464,181 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
     });
   }, [agenda, filter, isLiberada, search]);
 
+  const activeCentro = useMemo(
+    () => centros.find((c) => String(c.centro_id) === centroId) ?? null,
+    [centros, centroId],
+  );
+
+  const hasQuickFilter = search.trim() !== '' || filter !== 'todas';
+
   const chips: Array<{ id: QuickFilter; label: string; count: number }> = [
     { id: 'todas', label: 'Todas', count: counts.todas },
     { id: 'agendada', label: 'Agendadas', count: counts.agendada },
     { id: 'confirmada', label: 'Confirmadas', count: counts.confirmada },
     { id: 'llego', label: 'Llegó', count: counts.llego },
     { id: 'atendida', label: 'Atendidas', count: counts.atendida },
-    { id: 'liberadas', label: 'Cupos Liberados', count: counts.liberadas },
-    { id: 'riesgo', label: 'Riesgo Inasistencia', count: counts.riesgo },
+    { id: 'liberadas', label: 'Liberados', count: counts.liberadas },
+    { id: 'riesgo', label: '⚠ Riesgo', count: counts.riesgo },
   ];
 
   return (
-    <section className="sec-shell">
-      <div className="sec-sticky-bar card">
-        <div className="sec-sticky-top">
-          <div className="sec-title-group">
-            <button type="button" className="button-secondary" onClick={onBack}>
-              ← Volver
-            </button>
-            <h2 className="sec-title">Agenda secretaria {fecha}</h2>
-          </div>
-          <div className="sec-header-controls">
-            <label className="sec-mini-field">
-              <span>Secretaria</span>
-              <select value={secretaria} onChange={(e) => setSecretaria(e.target.value)}>
-                {SECRETARIAS.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="sec-mini-field">
-              <span>Reloj de referencia (DD/MM/YYYY HH:MM:SS)</span>
-              <input
-                type="text"
-                value={refClock}
-                onChange={(e) => setRefClock(e.target.value)}
-                placeholder="16/12/2026 10:15:00"
-              />
-            </label>
-          </div>
-        </div>
-
-        <div className="filter-grid sec-filters">
-          <label className="filter-field">
-            <span>Región</span>
-            <select value={regionCodigo} onChange={(e) => setRegionCodigo(e.target.value)}>
-              {regiones.map((r) => (
-                <option key={r.region_codigo} value={String(r.region_codigo)}>
-                  {r.region_nombre}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="filter-field">
-            <span>Comuna</span>
-            <select value={comunaCodigo} onChange={(e) => setComunaCodigo(e.target.value)}>
-              {comunas.map((c) => (
-                <option key={c.comuna_codigo} value={String(c.comuna_codigo)}>
-                  {c.comuna_nombre}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="filter-field">
-            <span>Centro Médico (DEIS)</span>
-            <select value={centroId} onChange={(e) => setCentroId(e.target.value)}>
-              {centros.map((c) => (
-                <option key={c.centro_id} value={String(c.centro_id)}>
-                  {c.centro_nombre} ({c.codigo_deis})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="filter-field">
-            <span>Fecha</span>
-            <div className="date-nav">
-              <button type="button" className="button-secondary" onClick={() => stepDate(-1)}>
+    <section aria-label={`Agenda secretaria ${fecha}`}>
+      <div className="card sec-controls">
+        <div className="sec-bar-row1">
+          <div className="sec-bar-left">
+            <h1 className="sec-title">Agenda secretaria {fecha}</h1>
+            <div className="date-nav" aria-label="Navegar fecha">
+              <button
+                type="button"
+                className="btn btn-secondary btn-icon"
+                aria-label="Día anterior"
+                onClick={() => stepDate(-1)}
+              >
                 ◀
               </button>
-              <select value={fecha} onChange={(e) => setFecha(e.target.value)}>
+              <select
+                aria-label="Seleccionar fecha"
+                value={fecha}
+                onChange={(e) => setFecha(e.target.value)}
+              >
                 {FECHAS_DISPONIBLES.map((d) => (
                   <option key={d} value={d}>
                     {d}
                   </option>
                 ))}
               </select>
-              <button type="button" className="button-secondary" onClick={() => stepDate(1)}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-icon"
+                aria-label="Día siguiente"
+                onClick={() => stepDate(1)}
+              >
                 ▶
               </button>
             </div>
-          </label>
+          </div>
+
+          <div className="sec-bar-right">
+            <button
+              type="button"
+              className="btn btn-secondary sec-sede-toggle"
+              aria-expanded={showSedeFilters}
+              onClick={() => setShowSedeFilters((prev) => !prev)}
+            >
+              <span>
+                {activeCentro ? activeCentro.centro_nombre.replace('Centro Médico Aurora ', '').replace(' (ficticio)', '') : 'Sede'}
+                {activeCentro ? ` (${activeCentro.codigo_deis})` : ''}
+              </span>
+              <span aria-hidden="true">{showSedeFilters ? '▴' : '▾'}</span>
+            </button>
+
+            <select
+              className="sec-secretaria-select"
+              aria-label="Secretaria activa"
+              value={secretaria}
+              onChange={(e) => setSecretaria(e.target.value)}
+            >
+              {SECRETARIAS.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              className="sec-clock-input"
+              aria-label="Reloj de referencia (DD/MM/YYYY HH:MM:SS)"
+              title="Reloj de referencia (DD/MM/YYYY HH:MM:SS)"
+              value={refClock}
+              onChange={(e) => setRefClock(e.target.value)}
+              placeholder="16/12/2026 10:15:00"
+            />
+
+            <button
+              type="button"
+              className="btn btn-primary btn-icon"
+              aria-label="Refrescar agenda"
+              title="Refrescar agenda"
+              disabled={loading}
+              onClick={() => void loadAgenda()}
+            >
+              ↻
+            </button>
+          </div>
         </div>
 
-        <div className="sec-search-row">
+        {showSedeFilters ? (
+          <div className="sec-sede-panel">
+            <div className="filter-grid sec-sede-grid">
+              <label className="filter-field">
+                <span>Región</span>
+                <select value={regionCodigo} onChange={(e) => setRegionCodigo(e.target.value)}>
+                  {regiones.map((r) => (
+                    <option key={r.region_codigo} value={String(r.region_codigo)}>
+                      {r.region_nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="filter-field">
+                <span>Comuna</span>
+                <select value={comunaCodigo} onChange={(e) => setComunaCodigo(e.target.value)}>
+                  {comunas.map((c) => (
+                    <option key={c.comuna_codigo} value={String(c.comuna_codigo)}>
+                      {c.comuna_nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="filter-field">
+                <span>Centro Médico (DEIS)</span>
+                <select value={centroId} onChange={(e) => setCentroId(e.target.value)}>
+                  {centros.map((c) => (
+                    <option key={c.centro_id} value={String(c.centro_id)}>
+                      {c.centro_nombre} ({c.codigo_deis})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="sec-bar-row2">
           <input
             type="text"
+            className="sec-search-input"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por Médico, Box, Paciente (ej. PAC-052) o Especialidad NT N°231..."
+            aria-label="Buscar citas"
+            placeholder="Buscar médico, box, paciente, especialidad..."
           />
-          <button type="button" disabled={loading} onClick={() => void loadAgenda()}>
-            {loading ? 'Cargando...' : '↻ Refrescar'}
-          </button>
-        </div>
 
-        <div className="chip-row">
-          {chips.map((ch) => (
-            <button
-              key={ch.id}
-              type="button"
-              className={filter === ch.id ? 'chip chip-active' : 'chip'}
-              onClick={() => setFilter(ch.id)}
-            >
-              {ch.label} <span className="chip-count">{ch.count}</span>
+          <div className="chip-row" role="group" aria-label="Filtros rápidos por estado">
+            {chips.map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                className={filter === ch.id ? 'chip chip-active' : 'chip'}
+                aria-pressed={filter === ch.id}
+                onClick={() => setFilter(ch.id)}
+              >
+                {ch.label} <span className="chip-count">{ch.count}</span>
+              </button>
+            ))}
+          </div>
+
+          {hasQuickFilter ? (
+            <button type="button" className="btn btn-secondary" onClick={handleResetQuickFilters}>
+              Limpiar
             </button>
-          ))}
+          ) : null}
         </div>
 
         {toast ? (
-          <div className={toast.kind === 'ok' ? 'toast toast-ok' : 'toast toast-err'}>
-            {toast.msg}
+          <div className={toast.kind === 'ok' ? 'toast toast-ok' : 'toast toast-err'} role="status">
+            {toast.kind === 'err' ? `⚠ ${toast.msg}` : toast.msg}
           </div>
         ) : null}
       </div>
@@ -598,13 +669,41 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
             return (
               <div key={bg.box} className="gcal-box-col">
                 <div className="gcal-box-header">
-                  <strong>
-                    {bg.box} —{' '}
-                    {head
-                      ? formatNT231(head.especialidad_codigo, head.especialidad_nombre)
-                      : 'Sin citas'}
-                  </strong>
-                  <span>{head ? head.profesional_name : '—'}</span>
+                  <div className="gcal-box-top">
+                    <span className="gcal-box-badge">BOX {bg.box}</span>
+                    {head ? (
+                      <span
+                        className="gcal-box-code"
+                        title={`Código Norma Técnica N°231: ${formatNT231(head.especialidad_codigo, head.especialidad_nombre)}`}
+                      >
+                        07-{String(head.especialidad_codigo).padStart(3, '0')}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div
+                    className="gcal-box-esp"
+                    title={head ? head.especialidad_nombre : 'Sin citas asignadas'}
+                  >
+                    {head ? head.especialidad_nombre : 'Sin citas'}
+                  </div>
+                  <div
+                    className="gcal-box-prof"
+                    title={head ? head.profesional_name : 'Sin profesional asignado'}
+                  >
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="8" r="4" />
+                      <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
+                    </svg>
+                    <span>{head ? head.profesional_name : 'Sin profesional'}</span>
+                  </div>
                 </div>
 
                 {TIME_SLOTS.map((slot) => {
@@ -624,6 +723,7 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
                             key={c.cita_id}
                             className={[
                               'gcal-event',
+                              `gcal-event-${c.estado_codigo}`,
                               c.riesgo_inasistencia ? 'gcal-event-riesgo' : '',
                               selectedCita?.cita_id === c.cita_id ? 'cita-selected' : '',
                             ]
@@ -636,33 +736,30 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
                                 {shortTime(c.fecha_hora)}–{shortTime(c.fecha_fin)}
                               </span>
                               <span className={stateBadgeClass(c.estado_codigo)}>
-                                {c.estado_nombre.toUpperCase()}
+                                {stateBadgeIcon(c.estado_codigo)} {c.estado_nombre.toUpperCase()}
                               </span>
                             </div>
                             <div className="cita-patient">
                               <strong>{c.numero_identificador}</strong> ·{' '}
-                              <span>{c.cita_codigo}</span>
+                              <span className="cita-meta">{c.cita_codigo}</span>
                             </div>
                             {c.riesgo_inasistencia ? (
                               <div className="alert-riesgo">⚠ Riesgo (90d)</div>
                             ) : null}
                             {c.estado_codigo === 'cancelada' ? (
                               liberada ? (
-                                <div className="alert-liberado">¡Cupo liberado!</div>
+                                <div className="alert-liberado">✓ ¡Cupo liberado!</div>
                               ) : (
-                                <div className="alert-no-lib">No liberable</div>
+                                <div className="alert-no-lib">✕ No liberable</div>
                               )
                             ) : null}
                             {actions.length > 0 ? (
-                              <div
-                                className="cita-actions"
-                                onClick={(e) => e.stopPropagation()}
-                              >
+                              <div className="cita-actions" onClick={(e) => e.stopPropagation()}>
                                 {actions.map((act) => (
                                   <button
                                     key={act.codigo}
                                     type="button"
-                                    className={`btn-xs ${act.variant ?? ''}`}
+                                    className={`btn btn-xs ${act.variant}`}
                                     onClick={() => void handleTransition(c, act.codigo)}
                                   >
                                     {act.label}
@@ -684,7 +781,13 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
 
       {selectedCita ? (
         <aside className="drawer-backdrop" onClick={() => setSelectedCita(null)}>
-          <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="drawer-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Detalle de cita ${selectedCita.cita_codigo}`}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="drawer-head">
               <div>
                 <h3>
@@ -692,12 +795,13 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
                 </h3>
                 <p className="kv">
                   {selectedCita.fecha_hora} – {shortTime(selectedCita.fecha_fin)} ·{' '}
-                  {selectedCita.numero_identificador}
+                  <strong>{selectedCita.numero_identificador}</strong>
                 </p>
               </div>
               <button
                 type="button"
-                className="button-secondary"
+                className="btn btn-secondary btn-icon"
+                aria-label="Cerrar detalle"
                 onClick={() => setSelectedCita(null)}
               >
                 ✕
@@ -708,7 +812,7 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
               <p className="kv">
                 <strong>Estado actual:</strong>{' '}
                 <span className={stateBadgeClass(selectedCita.estado_codigo)}>
-                  {selectedCita.estado_nombre}
+                  {stateBadgeIcon(selectedCita.estado_codigo)} {selectedCita.estado_nombre}
                 </span>
               </p>
               <p className="kv">
@@ -723,7 +827,7 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
                   <button
                     key={act.codigo}
                     type="button"
-                    className={`btn-xs ${act.variant ?? ''}`}
+                    className={`btn btn-sm ${act.variant}`}
                     onClick={() => void handleTransition(selectedCita, act.codigo)}
                   >
                     {act.label}
@@ -754,25 +858,25 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
                         <div className="cand-actions">
                           <button
                             type="button"
-                            className="btn-xs btn-ok"
+                            className="btn btn-sm btn-ok"
                             onClick={() =>
                               void handleResponderOferta(selectedCita, cand.paciente_id, 'acepta')
                             }
                           >
-                            Aceptó
+                            ✓ Aceptó
                           </button>
                           <button
                             type="button"
-                            className="btn-xs btn-danger-outline"
+                            className="btn btn-sm btn-danger-outline"
                             onClick={() =>
                               void handleResponderOferta(selectedCita, cand.paciente_id, 'rechaza')
                             }
                           >
-                            Rechazó
+                            ✕ Rechazó
                           </button>
                           <button
                             type="button"
-                            className="btn-xs button-secondary"
+                            className="btn btn-sm btn-secondary"
                             onClick={() =>
                               void handleResponderOferta(
                                 selectedCita,
@@ -781,7 +885,7 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
                               )
                             }
                           >
-                            No contestó
+                            ⏱ No contestó
                           </button>
                         </div>
                       ) : null}
@@ -800,7 +904,9 @@ export function SecretariaPanel({ onBack }: SecretariaPanelProps) {
                   {ofertas.map((of) => (
                     <li key={of.oferta_id} className="offer-item">
                       <strong>{of.numero_identificador}</strong> ·{' '}
-                      <span className={stateBadgeClass(of.estado_codigo)}>{of.estado_nombre}</span>
+                      <span className={stateBadgeClass(of.estado_codigo)}>
+                        {stateBadgeIcon(of.estado_codigo)} {of.estado_nombre}
+                      </span>
                       <div className="cita-meta">{of.fecha_hora}</div>
                     </li>
                   ))}

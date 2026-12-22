@@ -1,7 +1,26 @@
-export function BrandLogo() {
+import type { MouseEvent } from 'react';
+
+interface BrandLogoProps {
+  readonly onClick?: () => void;
+}
+
+export function BrandLogo({ onClick }: BrandLogoProps) {
+  function handleClick(event: MouseEvent<HTMLAnchorElement>) {
+    if (onClick) {
+      event.preventDefault();
+      onClick();
+    }
+  }
+
   return (
-    <a href="/" className="brand-logo" aria-label="Centro Médico Aurora - Inicio">
+    <a
+      href="/"
+      className="brand-logo"
+      aria-label="Centro Médico Aurora - Inicio"
+      onClick={handleClick}
+    >
       <svg
+        className="brand-logo-svg"
         width="248"
         height="44"
         viewBox="0 0 280 52"
