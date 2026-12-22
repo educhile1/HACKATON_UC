@@ -1,0 +1,7 @@
+{
+  "appName": "HACKATON_UC Portal",
+  "environment": "local",
+  "authMode": "bff",
+  "apiBasePath": "/api/v1",
+  "authBasePath": "/auth"
+}

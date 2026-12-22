@@ -1,0 +1,61 @@
+# ==============================================================================
+# Verdaccio 6.11.5 Local Private NPM Proxy & Cache
+# ==============================================================================
+# Purpose:
+#   Isolate package downloads in local Docker Compose. The build container only
+#   talks to http://verdaccio:4873/ (never directly to registry.npmjs.org).
+#
+# Supply-Chain Quarantine & Cloud Migration Notes:
+#   - Recommended production quarantine window: 48 hours to 7 days before
+#     promoting newly published npm packages into the approved feed.
+#   - AWS migration: swap NPM_REGISTRY_URL to AWS CodeArtifact endpoint.
+#   - GCP / OCI migration: deploy Sonatype Nexus, JFrog Artifactory, or
+#     hardened Verdaccio behind private VPC networking and point NPM_REGISTRY_URL
+#     to it (no frontend source code changes required).
+# ==============================================================================
+
+storage: /verdaccio/storage/data
+plugins: /verdaccio/plugins
+
+web:
+  enable: false
+
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: -1
+
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+    cache: true
+    timeout: 30s
+    maxage: 24h
+    max_fails: 3
+    fail_timeout: 5m
+
+packages:
+  '@*/*':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+    proxy: npmjs
+  '**':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+    proxy: npmjs
+
+server:
+  keepAliveTimeout: 60
+
+middlewares:
+  audit:
+    enabled: true
+
+log:
+  type: stdout
+  format: pretty
+  level: warn
+
+listen: 0.0.0.0:4873

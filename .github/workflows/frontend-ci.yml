@@ -1,0 +1,80 @@
+name: Frontend CI Security & Build
+
+on:
+  push:
+    branches: [main]
+    paths: ["frontend/**", "docs/openapi.yaml", ".github/workflows/frontend-ci.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["frontend/**", "docs/openapi.yaml", ".github/workflows/frontend-ci.yml"]
+
+permissions:
+  contents: read
+  security-events: write
+  id-token: write # Required only for optional keyless Cosign signing
+
+env:
+  # Cloud-agnostic registry coordinates (override for ECR / Artifact Registry / OCIR)
+  CONTAINER_REGISTRY: "" # e.g. 123456789012.dkr.ecr.us-east-1.amazonaws.com | us-central1-docker.pkg.dev/<proj>/<repo> | <region>.ocir.io/<ns>
+  IMAGE_NAME: hackaton-uc-frontend
+  # Private npm proxy with 48h-7d quarantine (AWS CodeArtifact / Nexus / Artifactory / Verdaccio)
+  NPM_REGISTRY_URL: ${{ secrets.NPM_REGISTRY_URL }}
+
+# IMPORTANT (Supply-Chain Hardening):
+# Pin EVERY `uses:` action below to its full 40-character commit SHA before enforcing in production.
+
+jobs:
+  supply-chain-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4 # PIN TO FULL COMMIT SHA
+        with:
+          fetch-depth: 0
+
+      - name: Secret scanning (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2 # PIN TO FULL COMMIT SHA
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3 # PIN TO FULL COMMIT SHA
+
+      - name: Build static frontend image (deps via private proxy, build RUN --network=none)
+        run: |
+          docker buildx build \
+            --target runtime \
+            --build-arg "NPM_REGISTRY_URL=${NPM_REGISTRY_URL:-https://registry.npmjs.org/}" \
+            --build-context "docs=./docs" \
+            -t "${IMAGE_NAME}:${{ github.sha }}" \
+            --load \
+            ./frontend
+
+      - name: Verify runtime image contains NO Node.js, package manager, node_modules, or .map files
+        run: |
+          docker run --rm --entrypoint /bin/sh "${IMAGE_NAME}:${{ github.sha }}" -c '
+            set -eu
+            for b in node npm pnpm yarn; do ! command -v "$b" >/dev/null 2>&1; done
+            test ! -d /usr/share/nginx/html/node_modules
+            test -z "$(find /usr/share/nginx/html -name "*.map")"
+          '
+
+      - name: Trivy vulnerability & misconfig scan
+        uses: aquasecurity/trivy-action@master # PIN TO FULL COMMIT SHA
+        with:
+          image-ref: "${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          format: sarif
+          output: trivy-frontend.sarif
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@v0 # PIN TO FULL COMMIT SHA
+        with:
+          image: "${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          format: cyclonedx-json
+          output-file: hackaton-uc-frontend.sbom.json
+
+      - name: Optional keyless Cosign signing (only when CONTAINER_REGISTRY is configured)
+        if: env.CONTAINER_REGISTRY != ''
+        uses: sigstore/cosign-installer@v3 # PIN TO FULL COMMIT SHA

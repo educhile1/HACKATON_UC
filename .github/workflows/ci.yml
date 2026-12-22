@@ -1,0 +1,83 @@
+name: CI Security & Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+# IMPORTANT (Supply-Chain Hardening):
+# Before enforcing in production, pin EVERY `uses:` action below to its full
+# 40-character commit SHA instead of a mutable tag (e.g., actions/checkout@<sha>).
+
+jobs:
+  test-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4 # PIN TO FULL COMMIT SHA
+
+      - name: Set up Go 1.27.5
+        uses: actions/setup-go@v5 # PIN TO FULL COMMIT SHA
+        with:
+          go-version: "1.27.5"
+          check-latest: false
+
+      - name: Verify Go modules
+        run: |
+          go mod verify
+          (cd tools/migrator && go mod verify)
+
+      - name: Verify sqlc generated code is up to date
+        run: docker run --rm -v "${{ github.workspace }}:/src" -w /src sqlc/sqlc:1.31.1 diff
+
+      - name: Run unit & negative security tests with race detector
+        run: go test -race -v ./...
+
+      - name: Build static binary & verify compiler metadata
+        run: |
+          CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /tmp/api ./cmd/api
+          go version -m /tmp/api | tee /tmp/buildinfo.txt
+          grep -q "go1.27.5" /tmp/buildinfo.txt
+          grep -q "CGO_ENABLED=0" /tmp/buildinfo.txt
+
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  secrets-and-container-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4 # PIN TO FULL COMMIT SHA
+        with:
+          fetch-depth: 0
+
+      - name: Scan for leaked secrets (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2 # PIN TO FULL COMMIT SHA
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build production API image (distroless nonroot)
+        run: docker build --target api -t hackaton-uc-api:${{ github.sha }} .
+
+      - name: Trivy vulnerability & misconfig scan
+        uses: aquasecurity/trivy-action@master # PIN TO FULL COMMIT SHA
+        with:
+          image-ref: hackaton-uc-api:${{ github.sha }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@v0 # PIN TO FULL COMMIT SHA
+        with:
+          image: hackaton-uc-api:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: hackaton-uc-api.sbom.json

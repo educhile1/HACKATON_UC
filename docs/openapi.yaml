@@ -1,0 +1,2663 @@
+openapi: 3.1.0
+info:
+  title: hackaton-uc-api
+  version: 0.1.0
+  description: |
+    Hardened REST API foundation (Go 1.27.5 + PostgreSQL 18.7-trixie) prepared
+    for multiple independent frontends (Web SPA via BFF cookie + CSRF, Mobile/M2M
+    via Bearer JWT and RFC 9449 DPoP). All error responses follow RFC 9457
+    (`application/problem+json`). Business domain ER resources will be added in Phase 2.
+servers:
+  - url: http://localhost:8080
+    description: Local development (Docker Compose)
+  - url: https://api.example.com
+    description: Future production (GCP Cloud Run/GKE or AWS ECS/EKS behind WAF)
+
+tags:
+  - name: Operations
+    description: Liveness and readiness probes
+  - name: Identity
+    description: Authenticated caller context
+  - name: Security
+    description: Baseline strict DTO validation endpoint
+  - name: Territorio
+    description: Read-only 3-step cascading selector (regiones, comunas, centros de salud)
+  - name: Catalogos
+    description: Official read-only reference catalogs (tipo_identificador)
+
+paths:
+  /healthz:
+    get:
+      tags: [Operations]
+      summary: Liveness probe
+      operationId: getHealthz
+      responses:
+        "200":
+          description: API process is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /readyz:
+    get:
+      tags: [Operations]
+      summary: Readiness probe (checks live PostgreSQL connectivity via sqlc)
+      operationId: getReadyz
+      responses:
+        "200":
+          description: Service and database are ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadyResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/me:
+    get:
+      tags: [Identity]
+      summary: Return verified caller identity from auth context
+      operationId: getMe
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: Verified identity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/security/validate:
+    post:
+      tags: [Security]
+      summary: Strict JSON validation demo (Anti-BOPLA / 1 MiB body limit)
+      operationId: postSecurityValidate
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: false
+          description: Required on state-changing requests authenticated via Web SPA BFF cookie (when Sec-Fetch-Site is not same-origin).
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidateRequest"
+      responses:
+        "200":
+          description: Payload accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/historial-asistencia:
+    get:
+      tags: [Catalogos]
+      summary: List all attendance history records ordered by date descending (app.historial_asistencia)
+      operationId: listHistorialAsistencia
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: Attendance history records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HistorialAsistenciaResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/historial-asistencia/paciente/{paciente_id}:
+    get:
+      tags: [Catalogos]
+      summary: List attendance history for a given paciente_id ordered by most recent date first
+      operationId: listHistorialAsistenciaByPaciente
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: paciente_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 206
+      responses:
+        "200":
+          description: Attendance history for the patient
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HistorialAsistenciaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/historial-asistencia/{historial_id}:
+    get:
+      tags: [Catalogos]
+      summary: Get an attendance history record by historial_id
+      operationId: getHistorialAsistenciaByID
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: historial_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+      responses:
+        "200":
+          description: Matching attendance history record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistorialAsistenciaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/historial-asistencia:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List all attendance history records (no login)
+      operationId: listDemoHistorialAsistencia
+      responses:
+        "200":
+          description: Attendance history records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HistorialAsistenciaResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/historial-asistencia/paciente/{paciente_id}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List attendance history for a given paciente_id (no login)
+      operationId: listDemoHistorialAsistenciaByPaciente
+      parameters:
+        - name: paciente_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 206
+      responses:
+        "200":
+          description: Attendance history for the patient
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HistorialAsistenciaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/historial-asistencia/{historial_id}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - Get an attendance history record by historial_id (no login)
+      operationId: getDemoHistorialAsistenciaByID
+      parameters:
+        - name: historial_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+      responses:
+        "200":
+          description: Matching attendance history record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistorialAsistenciaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/lista-espera:
+    get:
+      tags: [Catalogos]
+      summary: List all waitlist entries ordered by clinical priority queue (app.lista_espera)
+      operationId: listListaEspera
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: Prioritized waitlist entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ListaEsperaResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/lista-espera/centro/{centro_id}/especialidad/{especialidad_codigo}:
+    get:
+      tags: [Catalogos]
+      summary: List waitlist queue filtered by centro_id and especialidad_codigo
+      operationId: listListaEsperaByCentroAndEspecialidad
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: centro_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+        - name: especialidad_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 12
+      responses:
+        "200":
+          description: Prioritized waitlist entries matching center and specialty
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ListaEsperaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/lista-espera/{lista_espera_id}:
+    get:
+      tags: [Catalogos]
+      summary: Get a waitlist entry by lista_espera_id
+      operationId: getListaEsperaByID
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: lista_espera_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+      responses:
+        "200":
+          description: Matching waitlist entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaEsperaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/lista-espera:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List all waitlist entries (no login)
+      operationId: listDemoListaEspera
+      responses:
+        "200":
+          description: Prioritized waitlist entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ListaEsperaResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/lista-espera/centro/{centro_id}/especialidad/{especialidad_codigo}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List waitlist queue filtered by centro_id and especialidad_codigo (no login)
+      operationId: listDemoListaEsperaByCentroAndEspecialidad
+      parameters:
+        - name: centro_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+        - name: especialidad_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 12
+      responses:
+        "200":
+          description: Prioritized waitlist entries matching center and specialty
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ListaEsperaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/lista-espera/{lista_espera_id}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - Get a waitlist entry by lista_espera_id (no login)
+      operationId: getDemoListaEsperaByID
+      parameters:
+        - name: lista_espera_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+      responses:
+        "200":
+          description: Matching waitlist entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaEsperaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/pacientes:
+    get:
+      tags: [Catalogos]
+      summary: List all patients ordered by paciente_id (app.pacientes)
+      operationId: listPacientes
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: List of patients
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PacienteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/pacientes/{paciente_id}:
+    get:
+      tags: [Catalogos]
+      summary: Get a patient by paciente_id
+      operationId: getPacienteByID
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: paciente_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 60
+      responses:
+        "200":
+          description: Matching patient
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PacienteResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/pacientes:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List all patients (no login)
+      operationId: listDemoPacientes
+      responses:
+        "200":
+          description: List of patients
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PacienteResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/pacientes/{paciente_id}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - Get a patient by paciente_id (no login)
+      operationId: getDemoPacienteByID
+      parameters:
+        - name: paciente_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 60
+      responses:
+        "200":
+          description: Matching patient
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PacienteResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/profesionales:
+    get:
+      tags: [Catalogos]
+      summary: List all professionals ordered by profesional_id (app.profesionales)
+      operationId: listProfesionales
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: List of professionals with specialty name
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProfesionalResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/profesionales/centro/{centro_id}/especialidad/{especialidad_codigo}:
+    get:
+      tags: [Catalogos]
+      summary: List professionals filtered by centro_id and especialidad_codigo
+      operationId: listProfesionalesByCentroAndEspecialidad
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: centro_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+        - name: especialidad_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 3
+      responses:
+        "200":
+          description: Matching professionals ordered by profesional_name, profesional_id
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProfesionalResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/profesionales/centro/{centro_id}/especialidad/{especialidad_codigo}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List professionals filtered by centro_id and especialidad_codigo (no login)
+      operationId: listDemoProfesionalesByCentroAndEspecialidad
+      parameters:
+        - name: centro_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+        - name: especialidad_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 3
+      responses:
+        "200":
+          description: Matching professionals ordered by profesional_name, profesional_id
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProfesionalResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/profesionales/especialidad/{especialidad_codigo}:
+    get:
+      tags: [Catalogos]
+      summary: List professionals filtered by especialidad_codigo
+      operationId: listProfesionalesByEspecialidad
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: especialidad_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 3
+      responses:
+        "200":
+          description: Matching professionals ordered by profesional_name, profesional_id
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProfesionalResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/profesionales/especialidad/{especialidad_codigo}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List professionals filtered by especialidad_codigo (no login)
+      operationId: listDemoProfesionalesByEspecialidad
+      parameters:
+        - name: especialidad_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 3
+      responses:
+        "200":
+          description: Matching professionals ordered by profesional_name, profesional_id
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProfesionalResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/profesionales/{profesional_id}:
+    get:
+      tags: [Catalogos]
+      summary: Get a professional by profesional_id
+      operationId: getProfesionalByID
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: profesional_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+      responses:
+        "200":
+          description: Matching professional
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfesionalResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/profesionales:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List all professionals (no login)
+      operationId: listDemoProfesionales
+      responses:
+        "200":
+          description: List of professionals with specialty name
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProfesionalResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/profesionales/{profesional_id}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - Get a professional by profesional_id (no login)
+      operationId: getDemoProfesionalByID
+      parameters:
+        - name: profesional_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+      responses:
+        "200":
+          description: Matching professional
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfesionalResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/estados-cita:
+    get:
+      tags: [Catalogos]
+      summary: List all unified appointment states ordered by estado_cita_id (app.estados_cita)
+      operationId: listEstadosCita
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: List of appointment states
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EstadoCitaResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/estados-cita/{estado_cita_id}:
+    get:
+      tags: [Catalogos]
+      summary: Get an appointment state by estado_cita_id
+      operationId: getEstadoCitaByID
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: estado_cita_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 3
+      responses:
+        "200":
+          description: Matching appointment state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EstadoCitaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/estados-cita:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List all appointment states (no login)
+      operationId: listDemoEstadosCita
+      responses:
+        "200":
+          description: List of appointment states
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EstadoCitaResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/estados-cita/{estado_cita_id}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - Get an appointment state by estado_cita_id (no login)
+      operationId: getDemoEstadoCitaByID
+      parameters:
+        - name: estado_cita_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 3
+      responses:
+        "200":
+          description: Matching appointment state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EstadoCitaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/prioridades-espera:
+    get:
+      tags: [Catalogos]
+      summary: List all waitlist priorities ordered by prioridad_id (app.prioridades_espera)
+      operationId: listPrioridadesEspera
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: List of waitlist priorities
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PrioridadEsperaResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/prioridades-espera/{prioridad_id}:
+    get:
+      tags: [Catalogos]
+      summary: Get a waitlist priority by prioridad_id
+      operationId: getPrioridadEsperaByID
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: prioridad_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 1
+      responses:
+        "200":
+          description: Matching waitlist priority
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrioridadEsperaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/prioridades-espera:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List all waitlist priorities (no login)
+      operationId: listDemoPrioridadesEspera
+      responses:
+        "200":
+          description: List of waitlist priorities
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PrioridadEsperaResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/prioridades-espera/{prioridad_id}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - Get a waitlist priority by prioridad_id (no login)
+      operationId: getDemoPrioridadEsperaByID
+      parameters:
+        - name: prioridad_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 1
+      responses:
+        "200":
+          description: Matching waitlist priority
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrioridadEsperaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/tipos-consulta:
+    get:
+      tags: [Catalogos]
+      summary: List all clinical consultation types ordered by tipo_consulta_codigo (app.tipos_consulta)
+      operationId: listTiposConsulta
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: List of consultation types
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TipoConsultaResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/tipos-consulta/{tipo_consulta_codigo}:
+    get:
+      tags: [Catalogos]
+      summary: Get a clinical consultation type by tipo_consulta_codigo
+      operationId: getTipoConsultaByCodigo
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: tipo_consulta_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 1
+      responses:
+        "200":
+          description: Matching consultation type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TipoConsultaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/tipos-consulta:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List all clinical consultation types (no login)
+      operationId: listDemoTiposConsulta
+      responses:
+        "200":
+          description: List of consultation types
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TipoConsultaResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/tipos-consulta/{tipo_consulta_codigo}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - Get a clinical consultation type by tipo_consulta_codigo (no login)
+      operationId: getDemoTipoConsultaByCodigo
+      parameters:
+        - name: tipo_consulta_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 2
+      responses:
+        "200":
+          description: Matching consultation type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TipoConsultaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/especialidades:
+    get:
+      tags: [Catalogos]
+      summary: List all medical specialties ordered by especialidad_codigo (app.especialidades)
+      operationId: listEspecialidades
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: List of medical specialties
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EspecialidadResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/especialidades/{especialidad_codigo}:
+    get:
+      tags: [Catalogos]
+      summary: Get a medical specialty by especialidad_codigo
+      operationId: getEspecialidadByCodigo
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: especialidad_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 70
+      responses:
+        "200":
+          description: Matching medical specialty
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EspecialidadResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/especialidades:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List all medical specialties (no login)
+      operationId: listDemoEspecialidades
+      responses:
+        "200":
+          description: List of medical specialties
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EspecialidadResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/especialidades/{especialidad_codigo}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - Get a medical specialty by especialidad_codigo (no login)
+      operationId: getDemoEspecialidadByCodigo
+      parameters:
+        - name: especialidad_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 70
+      responses:
+        "200":
+          description: Matching medical specialty
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EspecialidadResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/tipos-identificador:
+    get:
+      tags: [Catalogos]
+      summary: List all official identifier types ordered by codigo (app.tipo_identificador)
+      operationId: listTiposIdentificador
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: List of identifier types
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TipoIdentificadorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/tipos-identificador/{codigo}:
+    get:
+      tags: [Catalogos]
+      summary: Get an official identifier type by codigo
+      operationId: getTipoIdentificadorByCodigo
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+      responses:
+        "200":
+          description: Matching identifier type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TipoIdentificadorResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/tipos-identificador:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List all official identifier types (no login)
+      operationId: listDemoTiposIdentificador
+      responses:
+        "200":
+          description: List of identifier types
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TipoIdentificadorResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/tipos-identificador/{codigo}:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - Get an official identifier type by codigo (no login)
+      operationId: getDemoTipoIdentificadorByCodigo
+      parameters:
+        - name: codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 4
+      responses:
+        "200":
+          description: Matching identifier type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TipoIdentificadorResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/regiones:
+    get:
+      tags: [Territorio]
+      summary: Step 1 - List regions with at least one health center (app.v_regiones_con_centros)
+      operationId: listRegionesConCentros
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: Regions with health centers ordered by region_nombre
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RegionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/regiones/{region_codigo}/comunas:
+    get:
+      tags: [Territorio]
+      summary: Step 2 - List communes with at least one health center for a region (app.v_comunas_con_centros)
+      operationId: listComunasConCentrosByRegion
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: region_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 13
+      responses:
+        "200":
+          description: Communes with health centers ordered by comuna_nombre
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ComunaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/comunas/{comuna_codigo}/centros:
+    get:
+      tags: [Territorio]
+      summary: Step 3 - List health centers inside a commune (app.centros_salud)
+      operationId: listCentrosSaludByComuna
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: comuna_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 13123
+      responses:
+        "200":
+          description: Health centers ordered by nombre, codigo_deis
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CentroSaludResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/regiones:
+    get:
+      tags: [Territorio]
+      summary: Public demo Step 1 - List regions with at least one health center (no login)
+      operationId: listDemoRegionesConCentros
+      responses:
+        "200":
+          description: Regions with health centers ordered by region_nombre
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RegionResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/regiones/{region_codigo}/comunas:
+    get:
+      tags: [Territorio]
+      summary: Public demo Step 2 - List communes with at least one health center for a region (no login)
+      operationId: listDemoComunasConCentrosByRegion
+      parameters:
+        - name: region_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 13
+      responses:
+        "200":
+          description: Communes with health centers ordered by comuna_nombre
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ComunaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/comunas/{comuna_codigo}/centros:
+    get:
+      tags: [Territorio]
+      summary: Public demo Step 3 - List health centers inside a commune (no login)
+      operationId: listDemoCentrosSaludByComuna
+      parameters:
+        - name: comuna_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 13123
+      responses:
+        "200":
+          description: Health centers ordered by nombre, codigo_deis
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CentroSaludResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/system/clock:
+    get:
+      tags: [Operations]
+      summary: Public demo endpoint to read simulated business clock (app.fn_fecha_referencia) and real NOW() without authentication
+      operationId: getDemoSystemClock
+      responses:
+        "200":
+          description: Current dual-clock state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemClockResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/agenda:
+    get:
+      tags: [Agenda]
+      summary: List all appointments ordered chronologically (app.agenda)
+      operationId: listAgenda
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: Appointments list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgendaResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/agenda/centro/{centro_id}/dia:
+    get:
+      tags: [Agenda]
+      summary: Full-day agenda for a center grouped by box with hours sorted ASC (strict DD/MM/YYYY)
+      operationId: listAgendaByCentroAndDia
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: centro_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+        - name: fecha
+          in: query
+          required: true
+          description: Strict Chilean date format DD/MM/YYYY (America/Santiago)
+          schema:
+            type: string
+            pattern: "^\\d{2}/\\d{2}/\\d{4}$"
+            example: "16/12/2026"
+      responses:
+        "200":
+          description: Daily agenda grouped by box
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgendaDiaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/agenda/centro/{centro_id}/especialidad/{especialidad_codigo}:
+    get:
+      tags: [Agenda]
+      summary: List appointments filtered by center and specialty
+      operationId: listAgendaByCentroAndEspecialidad
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: centro_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+        - name: especialidad_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 3
+      responses:
+        "200":
+          description: Filtered appointments list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgendaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/agenda/paciente/{paciente_id}:
+    get:
+      tags: [Agenda]
+      summary: List appointments for a patient
+      operationId: listAgendaByPaciente
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: paciente_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 191
+      responses:
+        "200":
+          description: Patient appointments list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgendaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/agenda/{cita_id}:
+    get:
+      tags: [Agenda]
+      summary: Get an appointment by cita_id
+      operationId: getAgendaByID
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: cita_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+      responses:
+        "200":
+          description: Appointment record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgendaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/agenda:
+    get:
+      tags: [Agenda]
+      summary: Public demo - List all appointments (no login)
+      operationId: listDemoAgenda
+      responses:
+        "200":
+          description: Appointments list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgendaResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/agenda/centro/{centro_id}/dia:
+    get:
+      tags: [Agenda]
+      summary: Public demo - Full-day agenda for a center grouped by box with hours sorted ASC (strict DD/MM/YYYY)
+      operationId: listDemoAgendaByCentroAndDia
+      parameters:
+        - name: centro_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+        - name: fecha
+          in: query
+          required: true
+          description: Strict Chilean date format DD/MM/YYYY (America/Santiago)
+          schema:
+            type: string
+            pattern: "^\\d{2}/\\d{2}/\\d{4}$"
+            example: "16/12/2026"
+      responses:
+        "200":
+          description: Daily agenda grouped by box
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgendaDiaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/agenda/centro/{centro_id}/especialidad/{especialidad_codigo}:
+    get:
+      tags: [Agenda]
+      summary: Public demo - List appointments filtered by center and specialty (no login)
+      operationId: listDemoAgendaByCentroAndEspecialidad
+      parameters:
+        - name: centro_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+        - name: especialidad_codigo
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 32767
+            example: 3
+      responses:
+        "200":
+          description: Filtered appointments list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgendaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/agenda/paciente/{paciente_id}:
+    get:
+      tags: [Agenda]
+      summary: Public demo - List appointments for a patient (no login)
+      operationId: listDemoAgendaByPaciente
+      parameters:
+        - name: paciente_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 191
+      responses:
+        "200":
+          description: Patient appointments list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgendaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/agenda/{cita_id}:
+    get:
+      tags: [Agenda]
+      summary: Public demo - Get an appointment by cita_id (no login)
+      operationId: getDemoAgendaByID
+      parameters:
+        - name: cita_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            example: 1
+      responses:
+        "200":
+          description: Appointment record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgendaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Not found (RFC 9457)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/system/clock:
+    get:
+      tags: [Operations]
+      summary: Read simulated business clock (app.fn_fecha_referencia) and real NOW() in America/Santiago
+      operationId: getSystemClock
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: Current dual-clock state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemClockResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    put:
+      tags: [Operations]
+      summary: Update simulated business clock in app.configuracion_sistema (requires ALLOW_CLOCK_SIMULATION=true)
+      operationId: putSystemClock
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSystemClockRequest"
+      responses:
+        "200":
+          description: Simulated clock updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemClockResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Mobile and M2M clients pass an OIDC JWT in `Authorization: Bearer <jwt>`.
+        For sender-constrained RFC 9449 tokens, send `Authorization: DPoP <jwt>`
+        together with the `DPoP` proof header bound to `cnf.jkt`.
+    bffCookie:
+      type: apiKey
+      in: cookie
+      name: app_session
+      description: |
+        Web SPA BFF profile using an `HttpOnly`, `Secure`, `SameSite=Lax` cookie.
+        Mutating requests require `Sec-Fetch-Site: same-origin` or matching `X-CSRF-Token`.
+
+  parameters:
+    CursorParam:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque keyset pagination cursor for upcoming Phase 2 list endpoints.
+      schema:
+        type: string
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Maximum items to return per page (1-100).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  schemas:
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+
+    ReadyResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ready
+
+    MeResponse:
+      type: object
+      additionalProperties: false
+      required: [subject, tenant_id, roles, auth_profile]
+      properties:
+        subject:
+          type: string
+        tenant_id:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        auth_profile:
+          type: string
+          enum: [bff_cookie, bearer, dpop, dev_mock]
+
+    ValidateRequest:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 120
+
+    ValidateResponse:
+      type: object
+      additionalProperties: false
+      required: [accepted, label]
+      properties:
+        accepted:
+          type: boolean
+        label:
+          type: string
+
+    SystemClockResponse:
+      type: object
+      additionalProperties: false
+      required: [reference_time, real_now, timezone, simulation_enabled]
+      properties:
+        reference_time:
+          type: string
+          pattern: '^\d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}$'
+          example: "16/12/2026 12:00:00"
+          description: Simulated business clock in America/Santiago (strict DD/MM/YYYY HH:MM:SS, 24h)
+        real_now:
+          type: string
+          pattern: '^\d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}$'
+          example: "21/12/2026 00:14:10"
+          description: Real database NOW() in America/Santiago (strict DD/MM/YYYY HH:MM:SS, 24h)
+        timezone:
+          type: string
+          example: America/Santiago
+        simulation_enabled:
+          type: boolean
+
+    UpdateSystemClockRequest:
+      type: object
+      additionalProperties: false
+      required: [reference_time]
+      properties:
+        reference_time:
+          type: string
+          pattern: '^\d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}$'
+          example: "16/12/2026 14:30:00"
+          description: Strict Chilean local timestamp DD/MM/YYYY HH:MM:SS (24h, America/Santiago, seconds required, no offset or ISO/RFC3339)
+
+    RegionResponse:
+      type: object
+      additionalProperties: false
+      required: [region_codigo, region_nombre]
+      properties:
+        region_codigo:
+          type: integer
+          format: int32
+          example: 13
+        region_nombre:
+          type: string
+          example: Metropolitana de Santiago
+
+    ComunaResponse:
+      type: object
+      additionalProperties: false
+      required: [comuna_codigo, comuna_nombre, region_codigo, region_nombre]
+      properties:
+        comuna_codigo:
+          type: integer
+          format: int32
+          example: 13123
+        comuna_nombre:
+          type: string
+          example: Providencia
+        region_codigo:
+          type: integer
+          format: int32
+          example: 13
+        region_nombre:
+          type: string
+          example: Metropolitana de Santiago
+
+    CentroSaludResponse:
+      type: object
+      additionalProperties: false
+      required: [centro_id, centro_nombre, codigo_deis, comuna_codigo]
+      properties:
+        centro_id:
+          type: integer
+          format: int32
+          example: 1
+        centro_nombre:
+          type: string
+          example: Centro Médico Aurora Providencia (ficticio)
+        codigo_deis:
+          type: string
+          example: "999001"
+        comuna_codigo:
+          type: integer
+          format: int32
+          example: 13123
+
+    TipoIdentificadorResponse:
+      type: object
+      additionalProperties: false
+      required: [codigo, valor]
+      properties:
+        codigo:
+          type: integer
+          format: int32
+          example: 4
+        valor:
+          type: string
+          example: Número de Pasaporte
+
+    EspecialidadResponse:
+      type: object
+      additionalProperties: false
+      required: [especialidad_codigo, nombre]
+      properties:
+        especialidad_codigo:
+          type: integer
+          format: int32
+          example: 70
+        nombre:
+          type: string
+          example: Mastología (Cirugía de mamas)
+
+    TipoConsultaResponse:
+      type: object
+      additionalProperties: false
+      required: [tipo_consulta_codigo, nombre]
+      properties:
+        tipo_consulta_codigo:
+          type: integer
+          format: int32
+          example: 1
+        nombre:
+          type: string
+          example: Primera consulta
+
+    EstadoCitaResponse:
+      type: object
+      additionalProperties: false
+      required: [estado_cita_id, codigo, nombre, es_final]
+      properties:
+        estado_cita_id:
+          type: integer
+          format: int32
+          example: 3
+        codigo:
+          type: string
+          example: llego
+        nombre:
+          type: string
+          example: Llegó
+        es_final:
+          type: boolean
+          example: false
+
+    PrioridadEsperaResponse:
+      type: object
+      additionalProperties: false
+      required: [prioridad_id, codigo, nombre]
+      properties:
+        prioridad_id:
+          type: integer
+          format: int32
+          example: 1
+        codigo:
+          type: string
+          example: alta
+        nombre:
+          type: string
+          example: Alta
+
+    ProfesionalResponse:
+      type: object
+      additionalProperties: false
+      required: [profesional_id, profesional_name, centro_id, especialidad_codigo, especialidad_nombre]
+      properties:
+        profesional_id:
+          type: integer
+          format: int32
+          example: 1
+        profesional_name:
+          type: string
+          example: Dra. Camila Rojas (PROF-01)
+        centro_id:
+          type: integer
+          format: int32
+          example: 1
+        especialidad_codigo:
+          type: integer
+          format: int32
+          example: 3
+        especialidad_nombre:
+          type: string
+          example: Cardiología
+
+    PacienteResponse:
+      type: object
+      additionalProperties: false
+      required: [paciente_id, numero_identificador, tipo_identificador_codigo, tipo_identificador_valor]
+      properties:
+        paciente_id:
+          type: integer
+          format: int32
+          example: 60
+        numero_identificador:
+          type: string
+          example: PAC-060
+        tipo_identificador_codigo:
+          type: integer
+          format: int32
+          example: 7
+        tipo_identificador_valor:
+          type: string
+          example: Número de Historia Clínica
+
+    ListaEsperaResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - lista_espera_id
+        - paciente_id
+        - numero_identificador
+        - centro_id
+        - centro_nombre
+        - especialidad_codigo
+        - especialidad_nombre
+        - prioridad_id
+        - prioridad_nombre
+        - fecha_ingreso
+      properties:
+        lista_espera_id:
+          type: integer
+          format: int32
+          example: 1
+        paciente_id:
+          type: integer
+          format: int32
+          example: 60
+        numero_identificador:
+          type: string
+          example: PAC-060
+        centro_id:
+          type: integer
+          format: int32
+          example: 1
+        centro_nombre:
+          type: string
+          example: Centro Médico Aurora Providencia (ficticio)
+        especialidad_codigo:
+          type: integer
+          format: int32
+          example: 12
+        especialidad_nombre:
+          type: string
+          example: Dermatología
+        prioridad_id:
+          type: integer
+          format: int32
+          example: 1
+        prioridad_nombre:
+          type: string
+          example: Alta
+        fecha_ingreso:
+          type: string
+          pattern: '^\d{2}/\d{2}/\d{4}$'
+          example: "24/11/2026"
+          description: Strict Chilean calendar date DD/MM/YYYY without time or offset
+
+    HistorialAsistenciaResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - historial_id
+        - paciente_id
+        - numero_identificador
+        - fecha
+        - estado_cita_id
+        - estado_codigo
+        - estado_nombre
+      properties:
+        historial_id:
+          type: integer
+          format: int32
+          example: 1
+        paciente_id:
+          type: integer
+          format: int32
+          example: 206
+        numero_identificador:
+          type: string
+          example: PAC-206
+        fecha:
+          type: string
+          pattern: '^\d{2}/\d{2}/\d{4}$'
+          example: "02/11/2026"
+          description: Strict Chilean calendar date DD/MM/YYYY without time or offset
+        estado_cita_id:
+          type: integer
+          format: int32
+          example: 4
+        estado_codigo:
+          type: string
+          example: atendida
+        estado_nombre:
+          type: string
+          example: Atendida
+
+    AgendaResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - cita_id
+        - cita_codigo
+        - centro_id
+        - centro_nombre
+        - fecha_hora
+        - duracion_min
+        - fecha_fin
+        - profesional_id
+        - profesional_name
+        - box
+        - especialidad_codigo
+        - especialidad_nombre
+        - tipo_consulta_codigo
+        - tipo_consulta_nombre
+        - paciente_id
+        - numero_identificador
+        - estado_cita_id
+        - estado_codigo
+        - estado_nombre
+      properties:
+        cita_id:
+          type: integer
+          format: int32
+          example: 1
+        cita_codigo:
+          type: string
+          example: CIT-0001
+        centro_id:
+          type: integer
+          format: int32
+          example: 1
+        centro_nombre:
+          type: string
+          example: Centro Aurora Providencia
+        fecha_hora:
+          type: string
+          description: Strictly DD/MM/YYYY HH:MM:SS (24h, America/Santiago)
+          example: "16/12/2026 09:00:00"
+        duracion_min:
+          type: integer
+          format: int32
+          example: 30
+        fecha_fin:
+          type: string
+          description: Strictly DD/MM/YYYY HH:MM:SS (24h, America/Santiago)
+          example: "16/12/2026 09:30:00"
+        profesional_id:
+          type: integer
+          format: int32
+          example: 1
+        profesional_name:
+          type: string
+          example: Profesional 1
+        box:
+          type: string
+          example: B1
+        especialidad_codigo:
+          type: integer
+          format: int32
+          example: 3
+        especialidad_nombre:
+          type: string
+          example: Cardiología
+        tipo_consulta_codigo:
+          type: integer
+          format: int32
+          example: 2
+        tipo_consulta_nombre:
+          type: string
+          example: Consulta de seguimiento
+        paciente_id:
+          type: integer
+          format: int32
+          example: 191
+        numero_identificador:
+          type: string
+          example: PAC-191
+        estado_cita_id:
+          type: integer
+          format: int32
+          example: 4
+        estado_codigo:
+          type: string
+          example: atendida
+        estado_nombre:
+          type: string
+          example: Atendida
+
+    AgendaBoxGroup:
+      type: object
+      additionalProperties: false
+      required: [box, total_citas, citas]
+      properties:
+        box:
+          type: string
+          example: B1
+        total_citas:
+          type: integer
+          example: 9
+        citas:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgendaResponse"
+
+    AgendaDiaResponse:
+      type: object
+      additionalProperties: false
+      required: [centro_id, fecha, timezone, total_citas, boxes]
+      properties:
+        centro_id:
+          type: integer
+          format: int32
+          example: 1
+        fecha:
+          type: string
+          description: Strictly DD/MM/YYYY
+          example: "16/12/2026"
+        timezone:
+          type: string
+          example: America/Santiago
+        total_citas:
+          type: integer
+          example: 64
+        boxes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgendaBoxGroup"
+
+    PageInfo:
+      type: object
+      additionalProperties: false
+      required: [has_more]
+      properties:
+        next_cursor:
+          type: string
+          nullable: true
+        has_more:
+          type: boolean
+
+    FieldError:
+      type: object
+      additionalProperties: false
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+
+    ProblemDetail:
+      type: object
+      description: RFC 9457 Problem Details for HTTP APIs
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        request_id:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+
+  responses:
+    BadRequest:
+      description: Invalid JSON or disallowed field (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    Unauthorized:
+      description: Authentication required or invalid credentials (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    Forbidden:
+      description: Forbidden by CORS or CSRF policy (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    PayloadTooLarge:
+      description: Request body exceeded 1 MiB limit (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    UnsupportedMediaType:
+      description: Content-Type must be application/json (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    TooManyRequests:
+      description: Rate limit exceeded (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    ServiceUnavailable:
+      description: Dependency unavailable (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
