@@ -6,6 +6,8 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Querier interface {
@@ -15,10 +17,12 @@ type Querier interface {
 	GetEspecialidadByCodigo(ctx context.Context, especialidadCodigo int16) (AppEspecialidade, error)
 	// Búsqueda por estado_cita_id ($1 = estado_cita_id)
 	GetEstadoCitaByID(ctx context.Context, estadoCitaID int16) (AppEstadosCitum, error)
+	GetEstadoOfertaByID(ctx context.Context, estadoOfertaID int16) (AppEstadosOfertum, error)
 	// Búsqueda por historial_id ($1 = historial_id)
 	GetHistorialAsistenciaByID(ctx context.Context, historialID int32) (GetHistorialAsistenciaByIDRow, error)
 	// Búsqueda por lista_espera_id ($1 = lista_espera_id)
 	GetListaEsperaByID(ctx context.Context, listaEsperaID int32) (GetListaEsperaByIDRow, error)
+	GetOfertaCupoByID(ctx context.Context, ofertaID int32) (GetOfertaCupoByIDRow, error)
 	// Búsqueda por paciente_id ($1 = paciente_id)
 	GetPacienteByID(ctx context.Context, pacienteID int32) (GetPacienteByIDRow, error)
 	// Búsqueda por prioridad_id ($1 = prioridad_id)
@@ -39,22 +43,35 @@ type Querier interface {
 	ListAgendaByCentroAndEspecialidad(ctx context.Context, arg ListAgendaByCentroAndEspecialidadParams) ([]ListAgendaByCentroAndEspecialidadRow, error)
 	// Búsqueda por paciente_id ($1 = paciente_id)
 	ListAgendaByPaciente(ctx context.Context, pacienteID int32) ([]ListAgendaByPacienteRow, error)
+	// CA1: Candidatos en lista de espera para un (centro_id, especialidad_codigo),
+	// ordenados por prioridad (Alta -> Media -> Baja) y fecha más antigua primero.
+	// Si $3 > 0 (cita_id), excluye pacientes ya registrados en app.ofertas_cupo para esa cita.
+	ListCandidatosEspera(ctx context.Context, arg ListCandidatosEsperaParams) ([]ListCandidatosEsperaRow, error)
 	// Paso 3: Centros de salud de la comuna elegida ($1 = comuna_codigo)
 	ListCentrosSaludByComuna(ctx context.Context, comunaCodigo int32) ([]ListCentrosSaludByComunaRow, error)
 	// Paso 2: Comunas con centros filtradas por región elegida ($1 = region_codigo)
 	ListComunasConCentrosByRegion(ctx context.Context, regionCodigo int16) ([]AppVComunasConCentro, error)
+	// CA5: Conteo de inasistencias por paciente en una ventana de fechas (para enriquecer agenda diaria).
+	ListConteoInasistenciasEnVentana(ctx context.Context, arg ListConteoInasistenciasEnVentanaParams) ([]ListConteoInasistenciasEnVentanaRow, error)
 	// Catálogo oficial especialidades (solo lectura)
 	ListEspecialidades(ctx context.Context) ([]AppEspecialidade, error)
 	// Catálogo unificado estados_cita (solo lectura)
 	ListEstadosCita(ctx context.Context) ([]AppEstadosCitum, error)
+	// Catálogo app.estados_oferta (solo lectura)
+	ListEstadosOferta(ctx context.Context) ([]AppEstadosOfertum, error)
 	// Tabla app.historial_asistencia (solo lectura)
 	ListHistorialAsistencia(ctx context.Context) ([]ListHistorialAsistenciaRow, error)
 	// Búsqueda por paciente_id ($1 = paciente_id)
 	ListHistorialAsistenciaByPaciente(ctx context.Context, pacienteID int32) ([]ListHistorialAsistenciaByPacienteRow, error)
+	// CA5: Fechas de inasistencia (estado_cita_id = 6) de un paciente en una ventana de fechas.
+	ListInasistenciasPacienteEnVentana(ctx context.Context, arg ListInasistenciasPacienteEnVentanaParams) ([]pgtype.Date, error)
 	// Tabla app.lista_espera (solo lectura, ordenada por cola clínica)
 	ListListaEspera(ctx context.Context) ([]ListListaEsperaRow, error)
 	// Búsqueda combinada por centro_id ($1) y especialidad_codigo ($2)
 	ListListaEsperaByCentroAndEspecialidad(ctx context.Context, arg ListListaEsperaByCentroAndEspecialidadParams) ([]ListListaEsperaByCentroAndEspecialidadRow, error)
+	// Historial inmutable app.ofertas_cupo (solo lectura)
+	ListOfertasCupo(ctx context.Context) ([]ListOfertasCupoRow, error)
+	ListOfertasCupoByCita(ctx context.Context, citaID int32) ([]ListOfertasCupoByCitaRow, error)
 	// Tabla app.pacientes (solo lectura)
 	ListPacientes(ctx context.Context) ([]ListPacientesRow, error)
 	// Catálogo prioridades_espera (solo lectura)

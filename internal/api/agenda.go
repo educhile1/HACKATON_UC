@@ -19,6 +19,12 @@ type AgendaStore interface {
 	ListAgendaByCentroAndEspecialidad(ctx context.Context, centroID int32, especialidadCodigo int16) ([]db.AgendaItem, error)
 	ListAgendaByPaciente(ctx context.Context, pacienteID int32) ([]db.AgendaItem, error)
 	ListAgendaByCentroAndDia(ctx context.Context, centroID int32, fecha time.Time) ([]db.AgendaItem, error)
+	UpdateAgendaEstado(ctx context.Context, citaID int32, nuevoEstadoCodigo string) (db.AgendaItem, error)
+}
+
+// UpdateAgendaEstadoRequest is the explicit input DTO for PATCH /agenda/{cita_id}/estado (R1).
+type UpdateAgendaEstadoRequest struct {
+	EstadoCodigo string `json:"estado_codigo"`
 }
 
 // AgendaBoxGroupDTO groups a day's appointments for a single box, ordered by hour ASC.
@@ -56,9 +62,11 @@ type AgendaDTO struct {
 	TipoConsultaNombre  string              `json:"tipo_consulta_nombre"`
 	PacienteID          int32               `json:"paciente_id"`
 	NumeroIdentificador string              `json:"numero_identificador"`
-	EstadoCitaID        int16               `json:"estado_cita_id"`
-	EstadoCodigo        string              `json:"estado_codigo"`
-	EstadoNombre        string              `json:"estado_nombre"`
+	EstadoCitaID               int16               `json:"estado_cita_id"`
+	EstadoCodigo               string              `json:"estado_codigo"`
+	EstadoNombre               string              `json:"estado_nombre"`
+	InasistenciasUltimos90Dias int32               `json:"inasistencias_ultimos_90_dias,omitempty"`
+	RiesgoInasistencia         bool                `json:"riesgo_inasistencia"`
 }
 
 func mapAgendaDTO(rows []db.AgendaItem) []AgendaDTO {
@@ -249,6 +257,15 @@ func handleListAgendaByCentroAndDia(deps RouterDeps) http.HandlerFunc {
 
 		// Rows arrive ordered by box ASC, fecha_hora ASC, cita_id ASC.
 		dtos := mapAgendaDTO(rows)
+		if deps.CasosAceptacionStore != nil {
+			if counts, err := deps.CasosAceptacionStore.GetConteoInasistenciasEnVentana(r.Context(), fecha); err == nil {
+				for i := range dtos {
+					cnt := counts[dtos[i].PacienteID]
+					dtos[i].InasistenciasUltimos90Dias = cnt
+					dtos[i].RiesgoInasistencia = cnt >= 2
+				}
+			}
+		}
 		boxes := make([]AgendaBoxGroupDTO, 0)
 		for _, item := range dtos {
 			if len(boxes) == 0 || boxes[len(boxes)-1].Box != item.Box {
@@ -269,5 +286,45 @@ func handleListAgendaByCentroAndDia(deps RouterDeps) http.HandlerFunc {
 			TotalCitas: len(dtos),
 			Boxes:      boxes,
 		})
+	}
+}
+
+// R1: PATCH /api/v1/[demo/]agenda/{cita_id}/estado
+func handleUpdateAgendaEstado(deps RouterDeps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		citaID, ok := parsePositiveInt32Param(r, "cita_id")
+		if !ok {
+			httpx.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "ID de cita inválido: debe ser un entero positivo")
+			return
+		}
+		var req UpdateAgendaEstadoRequest
+		if err := httpx.DecodeStrictJSON(w, r, &req); err != nil {
+			httpx.WriteDecodeError(w, r, err)
+			return
+		}
+		codigo := strings.ToLower(strings.TrimSpace(req.EstadoCodigo))
+		if _, ok := validCitaTransitions[codigo]; !ok {
+			httpx.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "estado_codigo inválido: use agendada, confirmada, llego, atendida, cancelada o no_asistio")
+			return
+		}
+		if deps.AgendaStore == nil {
+			httpx.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "agenda store unavailable")
+			return
+		}
+		row, err := deps.AgendaStore.UpdateAgendaEstado(r.Context(), citaID, codigo)
+		if err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				httpx.WriteProblem(w, r, http.StatusNotFound, "Not Found", "cita no encontrada")
+				return
+			}
+			if errors.Is(err, db.ErrInvalidTransition) {
+				httpx.WriteProblem(w, r, http.StatusConflict, "Conflict", err.Error())
+				return
+			}
+			deps.Logger.Error("update_agenda_estado_failed")
+			httpx.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "no fue posible actualizar el estado de la cita")
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, mapAgendaDTO([]db.AgendaItem{row})[0])
 	}
 }

@@ -48,6 +48,8 @@ type RouterDeps struct {
 	ListaEsperaStore         ListaEsperaStore
 	HistorialAsistenciaStore HistorialAsistenciaStore
 	AgendaStore              AgendaStore
+	OfertasCupoStore         OfertasCupoStore
+	CasosAceptacionStore     CasosAceptacionStore
 	// ExtraV1Routes allows tests or future domain modules to register versioned routes
 	// inside the authenticated /api/v1 middleware boundary.
 	ExtraV1Routes func(r chi.Router)
@@ -174,6 +176,19 @@ func NewRouter(deps RouterDeps) http.Handler {
 		pub.Get("/api/v1/demo/agenda/centro/{centro_id}/especialidad/{especialidad_codigo}", handleListAgendaByCentroAndEspecialidad(deps))
 		pub.Get("/api/v1/demo/agenda/paciente/{paciente_id}", handleListAgendaByPaciente(deps))
 		pub.Get("/api/v1/demo/agenda/{cita_id}", handleGetAgendaByID(deps))
+		pub.Patch("/api/v1/demo/agenda/{cita_id}/estado", handleUpdateAgendaEstado(deps))
+		// Public demo endpoints (read-only, no login required) for estados_oferta and ofertas_cupo.
+		pub.Get("/api/v1/demo/estados-oferta", handleListEstadosOferta(deps))
+		pub.Get("/api/v1/demo/estados-oferta/{estado_oferta_id}", handleGetEstadoOfertaByID(deps))
+		pub.Get("/api/v1/demo/ofertas-cupo", handleListOfertasCupo(deps))
+		pub.Get("/api/v1/demo/ofertas-cupo/cita/{cita_id}", handleListOfertasCupoByCita(deps))
+		pub.Get("/api/v1/demo/ofertas-cupo/{oferta_id}", handleGetOfertaCupoByID(deps))
+		// Public demo endpoints for CA1..CA5 (standalone manual testing, explicit date inputs).
+		pub.Get("/api/v1/demo/agenda/centro/{centro_id}/especialidad/{especialidad_codigo}/candidatos", handleListCandidatosEspera(deps))
+		pub.Post("/api/v1/demo/ofertas-cupo/cita/{cita_id}/responder", handleResponderOfertaCupo(deps))
+		pub.Post("/api/v1/demo/agenda/evaluar-cancelacion", handleEvaluarCancelacion)
+		pub.Post("/api/v1/demo/agenda/validar-transicion", handleValidarTransicion)
+		pub.Get("/api/v1/demo/pacientes/{paciente_id}/riesgo-inasistencia", handleGetRiesgoInasistenciaPaciente(deps))
 	})
 
 	// Strictly versioned API surface (/api/v1/).
@@ -216,6 +231,18 @@ func NewRouter(deps RouterDeps) http.Handler {
 		v1.Get("/agenda/centro/{centro_id}/especialidad/{especialidad_codigo}", handleListAgendaByCentroAndEspecialidad(deps))
 		v1.Get("/agenda/paciente/{paciente_id}", handleListAgendaByPaciente(deps))
 		v1.Get("/agenda/{cita_id}", handleGetAgendaByID(deps))
+		v1.Patch("/agenda/{cita_id}/estado", handleUpdateAgendaEstado(deps))
+		v1.Get("/estados-oferta", handleListEstadosOferta(deps))
+		v1.Get("/estados-oferta/{estado_oferta_id}", handleGetEstadoOfertaByID(deps))
+		v1.Get("/ofertas-cupo", handleListOfertasCupo(deps))
+		v1.Get("/ofertas-cupo/cita/{cita_id}", handleListOfertasCupoByCita(deps))
+		v1.Get("/ofertas-cupo/{oferta_id}", handleGetOfertaCupoByID(deps))
+		// Authenticated endpoints for CA1..CA5.
+		v1.Get("/agenda/centro/{centro_id}/especialidad/{especialidad_codigo}/candidatos", handleListCandidatosEspera(deps))
+		v1.Post("/ofertas-cupo/cita/{cita_id}/responder", handleResponderOfertaCupo(deps))
+		v1.Post("/agenda/evaluar-cancelacion", handleEvaluarCancelacion)
+		v1.Post("/agenda/validar-transicion", handleValidarTransicion)
+		v1.Get("/pacientes/{paciente_id}/riesgo-inasistencia", handleGetRiesgoInasistenciaPaciente(deps))
 
 		if deps.ExtraV1Routes != nil {
 			deps.ExtraV1Routes(v1)

@@ -47,11 +47,23 @@ type AppEspecialidade struct {
 	Nombre             string `json:"nombre"`
 }
 
+type AppEstadosCitaTransicione struct {
+	DesdeEstadoID int16 `json:"desde_estado_id"`
+	HaciaEstadoID int16 `json:"hacia_estado_id"`
+}
+
 type AppEstadosCitum struct {
 	EstadoCitaID int16  `json:"estado_cita_id"`
 	Codigo       string `json:"codigo"`
 	Nombre       string `json:"nombre"`
 	EsFinal      bool   `json:"es_final"`
+}
+
+type AppEstadosOfertum struct {
+	EstadoOfertaID int16  `json:"estado_oferta_id"`
+	Codigo         string `json:"codigo"`
+	Nombre         string `json:"nombre"`
+	EsFinal        bool   `json:"es_final"`
 }
 
 type AppHistorialAsistencium struct {
@@ -68,6 +80,14 @@ type AppListaEspera struct {
 	EspecialidadCodigo int16       `json:"especialidad_codigo"`
 	PrioridadID        int16       `json:"prioridad_id"`
 	FechaIngreso       pgtype.Date `json:"fecha_ingreso"`
+}
+
+type AppOfertasCupo struct {
+	OfertaID       int32              `json:"oferta_id"`
+	CitaID         int32              `json:"cita_id"`
+	PacienteID     int32              `json:"paciente_id"`
+	EstadoOfertaID int16              `json:"estado_oferta_id"`
+	FechaHora      pgtype.Timestamptz `json:"fecha_hora"`
 }
 
 type AppPaciente struct {

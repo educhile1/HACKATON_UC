@@ -65,6 +65,19 @@ func (f *fakeAgendaStore) ListAgendaByCentroAndDia(_ context.Context, centroID i
 	return out, nil
 }
 
+func (f *fakeAgendaStore) UpdateAgendaEstado(_ context.Context, citaID int32, nuevoEstadoCodigo string) (db.AgendaItem, error) {
+	for _, it := range f.items {
+		if it.CitaID == citaID {
+			if it.EstadoCodigo == "atendida" && nuevoEstadoCodigo == "no_asistio" {
+				return db.AgendaItem{}, db.ErrInvalidTransition
+			}
+			it.EstadoCodigo = nuevoEstadoCodigo
+			return it, nil
+		}
+	}
+	return db.AgendaItem{}, db.ErrNotFound
+}
+
 func newAgendaTestRouter(t *testing.T, store api.AgendaStore) http.Handler {
 	t.Helper()
 	authn, err := auth.NewDevMockAuthenticator("development", "app_session")

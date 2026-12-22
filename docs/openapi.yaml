@@ -2000,6 +2000,143 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/estados-oferta:
+    get:
+      tags: [Catalogos]
+      summary: List all offer states (app.estados_oferta)
+      operationId: listEstadosOferta
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: Offer states list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EstadoOfertaResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/estados-oferta:
+    get:
+      tags: [Catalogos]
+      summary: Public demo - List all offer states (no login)
+      operationId: listDemoEstadosOferta
+      responses:
+        "200":
+          description: Offer states list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EstadoOfertaResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/ofertas-cupo:
+    get:
+      tags: [Ofertas]
+      summary: List all immutable slot offers (app.ofertas_cupo)
+      operationId: listOfertasCupo
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      responses:
+        "200":
+          description: Offers history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OfertaCupoResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/ofertas-cupo/cita/{cita_id}:
+    get:
+      tags: [Ofertas]
+      summary: List all immutable offers for a specific appointment
+      operationId: listOfertasCupoByCita
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+      parameters:
+        - name: cita_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+      responses:
+        "200":
+          description: Appointment offers history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OfertaCupoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/ofertas-cupo:
+    get:
+      tags: [Ofertas]
+      summary: Public demo - List all immutable slot offers (no login)
+      operationId: listDemoOfertasCupo
+      responses:
+        "200":
+          description: Offers history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OfertaCupoResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/demo/ofertas-cupo/cita/{cita_id}:
+    get:
+      tags: [Ofertas]
+      summary: Public demo - List all immutable offers for a specific appointment (no login)
+      operationId: listDemoOfertasCupoByCita
+      parameters:
+        - name: cita_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+      responses:
+        "200":
+          description: Appointment offers history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OfertaCupoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/system/clock:
     get:
       tags: [Operations]
@@ -2573,6 +2710,74 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AgendaBoxGroup"
+
+    EstadoOfertaResponse:
+      type: object
+      additionalProperties: false
+      required: [estado_oferta_id, codigo, nombre, es_final]
+      properties:
+        estado_oferta_id:
+          type: integer
+          example: 1
+        codigo:
+          type: string
+          example: pendiente
+        nombre:
+          type: string
+          example: Pendiente de respuesta
+        es_final:
+          type: boolean
+          example: false
+
+    OfertaCupoResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - oferta_id
+        - cita_id
+        - cita_codigo
+        - paciente_id
+        - numero_identificador
+        - estado_oferta_id
+        - estado_codigo
+        - estado_nombre
+        - es_final
+        - fecha_hora
+      properties:
+        oferta_id:
+          type: integer
+          format: int32
+          example: 1
+        cita_id:
+          type: integer
+          format: int32
+          example: 60
+        cita_codigo:
+          type: string
+          example: CIT-0060
+        paciente_id:
+          type: integer
+          format: int32
+          example: 22
+        numero_identificador:
+          type: string
+          example: PAC-022
+        estado_oferta_id:
+          type: integer
+          example: 3
+        estado_codigo:
+          type: string
+          example: rechazada
+        estado_nombre:
+          type: string
+          example: Rechazada
+        es_final:
+          type: boolean
+          example: true
+        fecha_hora:
+          type: string
+          description: Strictly DD/MM/YYYY HH:MM:SS (24h, America/Santiago), defaulted from app.fn_fecha_referencia()
+          example: "16/12/2026 12:00:00"
 
     PageInfo:
       type: object

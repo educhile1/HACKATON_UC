@@ -81,6 +81,8 @@ func main() {
 		ListaEsperaStore:         store,
 		HistorialAsistenciaStore: store,
 		AgendaStore:              store,
+		OfertasCupoStore:         store,
+		CasosAceptacionStore:     store,
 	})
 
 	// Strict anti-Slowloris HTTP timeouts & header limits.
