@@ -376,6 +376,8 @@ func (s *Store) ListDashboardRecordatoriosPriorizados(ctx context.Context, f Das
 
 	endUTC := time.Date(f.FechaReferencia.Year(), f.FechaReferencia.Month(), f.FechaReferencia.Day(), 0, 0, 0, 0, time.UTC)
 	startUTC := endUTC.AddDate(0, 0, -90)
+	rangeStart := time.Date(f.Desde.Year(), f.Desde.Month(), f.Desde.Day(), 0, 0, 0, 0, timex.ChileTZ)
+	rangeEnd := time.Date(f.Hasta.Year(), f.Hasta.Month(), f.Hasta.Day(), 0, 0, 0, 0, timex.ChileTZ).AddDate(0, 0, 1)
 
 	const sqlQuery = `
 		WITH riesgo AS (
@@ -407,11 +409,13 @@ func (s *Store) ListDashboardRecordatoriosPriorizados(ctx context.Context, f Das
 		INNER JOIN app.pacientes AS p ON p.paciente_id = a.paciente_id
 		INNER JOIN app.estados_cita AS ec ON ec.estado_cita_id = a.estado_cita_id
 		WHERE a.estado_cita_id IN (1, 2)
+		  AND a.fecha_hora >= $5
+		  AND a.fecha_hora < $6
 		  AND ($3::INTEGER <= 0 OR a.centro_id = $3::INTEGER)
 		  AND ($4::SMALLINT <= 0 OR a.especialidad_codigo = $4::SMALLINT)
 		ORDER BY a.fecha_hora ASC, r.total_no_asistio DESC, a.cita_id ASC;`
 
-	rows, err := s.Pool.Query(qCtx, sqlQuery, startUTC, endUTC, f.CentroID, f.EspecialidadCodigo)
+	rows, err := s.Pool.Query(qCtx, sqlQuery, startUTC, endUTC, f.CentroID, f.EspecialidadCodigo, rangeStart, rangeEnd)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list recordatorios priorizados")
 	}

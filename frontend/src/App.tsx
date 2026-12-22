@@ -4,8 +4,9 @@ import { getHealthz, getReadyz } from './api/client';
 import { loadRuntimeConfig, type RuntimeConfig } from './config/runtimeConfig';
 import { JefaDashboard } from './JefaDashboard';
 import { QaPanel } from './QaPanel';
+import { SecretariaPanel } from './SecretariaPanel';
 
-type AppMode = 'ingreso' | 'jefa' | 'qa';
+type AppMode = 'ingreso' | 'secretaria' | 'jefa' | 'qa';
 type ProbeStatus = 'loading' | 'ok' | 'error';
 
 export function App() {
@@ -47,12 +48,16 @@ export function App() {
       ? 'Modo QA · Ejecutor en vivo de casos de aceptación CA1 a CA5'
       : mode === 'jefa'
         ? 'Dashboard de la Jefa del Centro · Métricas en tiempo real, auditoría R5 y recordatorios R7'
-        : 'Agenda Ambulatoria No-Show · Norma Técnica N°231 · Selecciona tu perfil';
+        : mode === 'secretaria'
+          ? 'Agenda secretaria 16/12/2026 · Admisión Ambulatoria por Boxes'
+          : 'Agenda Ambulatoria No-Show · Norma Técnica N°231 · Selecciona tu perfil';
+
+  const wide = mode === 'jefa' || mode === 'secretaria';
 
   return (
     <div className="app-shell">
       <header className="hero-banner">
-        <div className={mode === 'jefa' ? 'container container-wide' : 'container'}>
+        <div className={wide ? 'container container-wide' : 'container'}>
           <div className="hero-top">
             <div>
               <span className="hero-kicker">Red de Salud Ambulatoria · Chile</span>
@@ -73,26 +78,27 @@ export function App() {
         </div>
       </header>
 
-      <main className={mode === 'jefa' ? 'container container-wide main-area' : 'container main-area'}>
+      <main className={wide ? 'container container-wide main-area' : 'container main-area'}>
         {mode === 'ingreso' ? (
           <section className="mode-grid">
-            <article className="card mode-card mode-disabled">
+            <article className="card mode-card mode-featured mode-navy">
               <div>
-                <div className="mode-icon icon-slate" aria-hidden="true">
+                <div className="mode-icon icon-navy" aria-hidden="true">
                   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <rect x="3" y="4" width="18" height="18" rx="2" />
                     <path d="M16 2v4M8 2v4M3 10h18" />
                   </svg>
                 </div>
-                <span className="badge badge-neutral">Próximamente</span>
+                <span className="badge badge-ok">Disponible</span>
                 <h2>Modo Secretaria</h2>
                 <p className="kv">
-                  Agenda diaria por box (<code>B1..B8</code>), gestión de citas y ofertas de cupo.
+                  Agenda diaria por boxes (<code>B1..B8</code>), gestión de estados R1, liberación R2
+                  y ofertas R5.
                 </p>
               </div>
               <div className="actions">
-                <button type="button" className="button-secondary" disabled>
-                  No implementado todavía
+                <button type="button" onClick={() => setMode('secretaria')}>
+                  Ingresar a Agenda →
                 </button>
               </div>
             </article>
@@ -143,6 +149,8 @@ export function App() {
               </div>
             </article>
           </section>
+        ) : mode === 'secretaria' ? (
+          <SecretariaPanel onBack={() => setMode('ingreso')} />
         ) : mode === 'jefa' ? (
           <JefaDashboard onBack={() => setMode('ingreso')} />
         ) : (

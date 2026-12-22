@@ -126,9 +126,7 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
       if (estadoOferta) ofertasParams.set('estado', estadoOferta);
       if (busquedaOferta.trim()) ofertasParams.set('q', busquedaOferta.trim());
 
-      const recParams = new URLSearchParams();
-      if (centroId) recParams.set('centro_id', centroId);
-      if (especialidadCodigo) recParams.set('especialidad_codigo', especialidadCodigo);
+      const recParams = new URLSearchParams(baseParams);
       recParams.set('fecha_referencia', '16/12/2026');
 
       const [resData, ofData, recData] = await Promise.all([
@@ -160,9 +158,7 @@ export function JefaDashboard({ onBack }: JefaDashboardProps) {
     if (estadoOferta) ofertasParams.set('estado', estadoOferta);
     if (busquedaOferta.trim()) ofertasParams.set('q', busquedaOferta.trim());
 
-    const recParams = new URLSearchParams();
-    if (centroId) recParams.set('centro_id', centroId);
-    if (especialidadCodigo) recParams.set('especialidad_codigo', especialidadCodigo);
+    const recParams = new URLSearchParams(baseParams);
     recParams.set('fecha_referencia', '16/12/2026');
 
     void Promise.all([
