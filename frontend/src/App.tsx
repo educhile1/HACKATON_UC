@@ -1,283 +1,154 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import {
-  getHealthz,
-  getMe,
-  getReadyz,
-  getSystemClock,
-  postSecurityValidate,
-  putSystemClock,
-  type MeResponse,
-  type SystemClockResponse,
-  type ValidateResponse,
-} from './api/client';
-import { ApiProblemError, type ProblemDetail } from './api/problem';
+import { getHealthz, getReadyz } from './api/client';
 import { loadRuntimeConfig, type RuntimeConfig } from './config/runtimeConfig';
+import { JefaDashboard } from './JefaDashboard';
+import { QaPanel } from './QaPanel';
 
+type AppMode = 'ingreso' | 'jefa' | 'qa';
 type ProbeStatus = 'loading' | 'ok' | 'error';
 
 export function App() {
+  const [mode, setMode] = useState<AppMode>('ingreso');
   const [config, setConfig] = useState<RuntimeConfig | null>(null);
   const [health, setHealth] = useState<ProbeStatus>('loading');
   const [ready, setReady] = useState<ProbeStatus>('loading');
-  const [me, setMe] = useState<MeResponse | null>(null);
-  const [meProblem, setMeProblem] = useState<ProblemDetail | null>(null);
-
-  const [label, setLabel] = useState('');
-  const [validateResult, setValidateResult] = useState<ValidateResponse | null>(null);
-  const [validateProblem, setValidateProblem] = useState<ProblemDetail | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  const [clockState, setClockState] = useState<SystemClockResponse | null>(null);
-  const [clockInput, setClockInput] = useState('16/12/2026 12:00:00');
-  const [clockProblem, setClockProblem] = useState<ProblemDetail | null>(null);
-  const [clockSaving, setClockSaving] = useState(false);
-
-  const refreshStatus = useCallback(async (cfg: RuntimeConfig) => {
-    setHealth('loading');
-    setReady('loading');
-    setMe(null);
-    setMeProblem(null);
-
-    try {
-      await getHealthz();
-      setHealth('ok');
-    } catch {
-      setHealth('error');
-    }
-
-    try {
-      await getReadyz();
-      setReady('ok');
-    } catch {
-      setReady('error');
-    }
-
-    try {
-      const profile = await getMe(cfg.apiBasePath);
-      setMe(profile);
-    } catch (err) {
-      if (err instanceof ApiProblemError) {
-        setMeProblem(err.problem);
-      } else {
-        setMeProblem({ type: 'about:blank', title: 'Connection Error', status: 0 });
-      }
-    }
-
-    try {
-      const clk = await getSystemClock(cfg.apiBasePath);
-      setClockState(clk);
-      setClockProblem(null);
-    } catch (err) {
-      if (err instanceof ApiProblemError) {
-        setClockProblem(err.problem);
-      }
-    }
-  }, []);
 
   useEffect(() => {
     let active = true;
     void loadRuntimeConfig().then((cfg) => {
       if (!active) return;
       setConfig(cfg);
-      void refreshStatus(cfg);
     });
+    void getHealthz()
+      .then(() => {
+        if (active) setHealth('ok');
+      })
+      .catch(() => {
+        if (active) setHealth('error');
+      });
+    void getReadyz()
+      .then(() => {
+        if (active) setReady('ok');
+      })
+      .catch(() => {
+        if (active) setReady('error');
+      });
     return () => {
       active = false;
     };
-  }, [refreshStatus]);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!config) return;
-    setSubmitting(true);
-    setValidateResult(null);
-    setValidateProblem(null);
-    try {
-      const res = await postSecurityValidate({ label }, config.apiBasePath);
-      setValidateResult(res);
-    } catch (err) {
-      if (err instanceof ApiProblemError) {
-        setValidateProblem(err.problem);
-      } else {
-        setValidateProblem({ type: 'about:blank', title: 'Request Error', status: 0 });
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleClockUpdate(nextValue: string) {
-    if (!config) return;
-    setClockSaving(true);
-    setClockProblem(null);
-    try {
-      const updated = await putSystemClock({ reference_time: nextValue }, config.apiBasePath);
-      setClockState(updated);
-    } catch (err) {
-      if (err instanceof ApiProblemError) {
-        setClockProblem(err.problem);
-      } else {
-        setClockProblem({ type: 'about:blank', title: 'Request Error', status: 0 });
-      }
-    } finally {
-      setClockSaving(false);
-    }
-  }
+  }, []);
 
   const badgeClass = (status: ProbeStatus) =>
     status === 'ok' ? 'badge badge-ok' : status === 'error' ? 'badge badge-err' : 'badge badge-warn';
 
+  const subtitle =
+    mode === 'qa'
+      ? 'Modo QA · Ejecutor en vivo de casos de aceptación CA1 a CA5'
+      : mode === 'jefa'
+        ? 'Dashboard de la Jefa del Centro · Métricas en tiempo real, auditoría R5 y recordatorios R7'
+        : 'Agenda Ambulatoria No-Show · Norma Técnica N°231 · Selecciona tu perfil';
+
   return (
-    <main className="container">
-      <header className="header">
-        <h1>{config?.appName ?? 'HACKATON_UC Portal'}</h1>
-        <p className="subtitle">
-          Frontend estático endurecido (React 19.3.1 + Vite 8.4.4 + TS) · Patrón BFF · Portable AWS / GCP / OCI
-        </p>
+    <div className="app-shell">
+      <header className="hero-banner">
+        <div className={mode === 'jefa' ? 'container container-wide' : 'container'}>
+          <div className="hero-top">
+            <div>
+              <span className="hero-kicker">Red de Salud Ambulatoria · Chile</span>
+              <h1>{config?.appName ?? 'Aurora Salud'}</h1>
+              <p className="hero-subtitle">{subtitle}</p>
+            </div>
+            <div className="hero-status">
+              <div className="status-pill">
+                <span>API Go</span>
+                <span className={badgeClass(health)}>{health.toUpperCase()}</span>
+              </div>
+              <div className="status-pill">
+                <span>PostgreSQL</span>
+                <span className={badgeClass(ready)}>{ready.toUpperCase()}</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </header>
 
-      <section className="grid">
-        <article className="card">
-          <h2>Estado del Backend Go</h2>
-          <p className="kv">
-            Liveness (<code>/healthz</code>): <span className={badgeClass(health)}>{health.toUpperCase()}</span>
-          </p>
-          <p className="kv">
-            Readiness DB TLS 1.3 PQC (<code>/readyz</code>):{' '}
-            <span className={badgeClass(ready)}>{ready.toUpperCase()}</span>
-          </p>
-          <div className="actions">
-            <button
-              type="button"
-              className="button-secondary"
-              disabled={!config}
-              onClick={() => {
-                if (config) void refreshStatus(config);
-              }}
-            >
-              Reverificar
-            </button>
-          </div>
-        </article>
-
-        <article className="card">
-          <h2>Configuración Runtime (/config.json)</h2>
-          <p className="kv">
-            Entorno: <strong>{config?.environment ?? 'cargando...'}</strong>
-          </p>
-          <p className="kv">
-            Perfil Auth: <strong>{config?.authMode ?? 'cargando...'}</strong>
-          </p>
-          <p className="kv">
-            Rutas relativas: <code>{config?.apiBasePath ?? '/api/v1'}</code> ·{' '}
-            <code>{config?.authBasePath ?? '/auth'}</code>
-          </p>
-        </article>
-      </section>
-
-      <section className="card">
-        <h2>Sesión Autenticada (GET /api/v1/me)</h2>
-        {me ? (
-          <pre>{JSON.stringify(me, null, 2)}</pre>
-        ) : meProblem ? (
-          <div className="problem-box">
-            <strong>
-              HTTP {meProblem.status} — {meProblem.title}
-            </strong>
-            {meProblem.detail ? <div>{meProblem.detail}</div> : null}
-            {meProblem.request_id ? (
+      <main className={mode === 'jefa' ? 'container container-wide main-area' : 'container main-area'}>
+        {mode === 'ingreso' ? (
+          <section className="mode-grid">
+            <article className="card mode-card mode-disabled">
               <div>
-                request_id: <code>{meProblem.request_id}</code>
+                <div className="mode-icon icon-slate" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <rect x="3" y="4" width="18" height="18" rx="2" />
+                    <path d="M16 2v4M8 2v4M3 10h18" />
+                  </svg>
+                </div>
+                <span className="badge badge-neutral">Próximamente</span>
+                <h2>Modo Secretaria</h2>
+                <p className="kv">
+                  Agenda diaria por box (<code>B1..B8</code>), gestión de citas y ofertas de cupo.
+                </p>
               </div>
-            ) : null}
-          </div>
-        ) : (
-          <p className="kv">Consultando sesión...</p>
-        )}
-        <div className="actions">
-          <a className="link-btn" href={`${config?.authBasePath ?? '/auth'}/login`}>
-            Iniciar sesión (BFF)
-          </a>
-        </div>
-      </section>
+              <div className="actions">
+                <button type="button" className="button-secondary" disabled>
+                  No implementado todavía
+                </button>
+              </div>
+            </article>
 
-      <section className="card">
-        <h2>Prueba de Contrato Estricto (POST /api/v1/security/validate)</h2>
-        <form className="form-row" onSubmit={(e) => void handleSubmit(e)}>
-          <input
-            type="text"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder="Etiqueta de prueba (1-120 caracteres)"
-            maxLength={120}
-            aria-label="Etiqueta de prueba"
-          />
-          <button type="submit" disabled={submitting || !config}>
-            {submitting ? 'Enviando...' : 'Validar'}
-          </button>
-        </form>
-        {validateResult ? <pre>{JSON.stringify(validateResult, null, 2)}</pre> : null}
-        {validateProblem ? (
-          <div className="problem-box">
-            <strong>
-              HTTP {validateProblem.status} — {validateProblem.title}
-            </strong>
-            {validateProblem.detail ? <div>{validateProblem.detail}</div> : null}
-            {validateProblem.request_id ? (
+            <article className="card mode-card mode-featured mode-teal">
               <div>
-                request_id: <code>{validateProblem.request_id}</code>
+                <div className="mode-icon icon-teal" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M3 3v18h18" />
+                    <rect x="7" y="10" width="3" height="7" />
+                    <rect x="12" y="6" width="3" height="11" />
+                    <rect x="17" y="13" width="3" height="4" />
+                  </svg>
+                </div>
+                <span className="badge badge-ok">Disponible</span>
+                <h2>Modo Jefa</h2>
+                <p className="kv">
+                  Dashboard gráfico en tiempo real: liberados, recuperados, pérdidas, auditoría R5 y
+                  recordatorios R7.
+                </p>
               </div>
-            ) : null}
-          </div>
-        ) : null}
-      </section>
+              <div className="actions">
+                <button type="button" className="btn-teal" onClick={() => setMode('jefa')}>
+                  Ingresar a Dashboard →
+                </button>
+              </div>
+            </article>
 
-      <section className="card">
-        <h2>Reloj de Simulación (America/Santiago)</h2>
-        {clockState ? (
-          <pre>{JSON.stringify(clockState, null, 2)}</pre>
+            <article className="card mode-card mode-featured mode-navy">
+              <div>
+                <div className="mode-icon icon-navy" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M9 11l3 3L22 4" />
+                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                  </svg>
+                </div>
+                <span className="badge badge-ok">Disponible</span>
+                <h2>Modo QA</h2>
+                <p className="kv">
+                  Ejecuta y verifica los casos de aceptación <strong>CA1 a CA5</strong> directamente
+                  contra cada servicio REST.
+                </p>
+              </div>
+              <div className="actions">
+                <button type="button" onClick={() => setMode('qa')}>
+                  Ingresar a Modo QA →
+                </button>
+              </div>
+            </article>
+          </section>
+        ) : mode === 'jefa' ? (
+          <JefaDashboard onBack={() => setMode('ingreso')} />
         ) : (
-          <p className="kv">Requiere sesión autenticada para leer/actualizar el reloj de negocio.</p>
+          <QaPanel onBack={() => setMode('ingreso')} />
         )}
-        <form
-          className="form-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleClockUpdate(clockInput);
-          }}
-        >
-          <input
-            type="text"
-            value={clockInput}
-            onChange={(e) => setClockInput(e.target.value)}
-            placeholder="DD/MM/YYYY HH:MM:SS"
-            aria-label="Fecha y hora de simulación"
-          />
-          <button type="submit" disabled={clockSaving || !config}>
-            {clockSaving ? 'Guardando...' : 'Aplicar fecha'}
-          </button>
-          <button
-            type="button"
-            className="button-secondary"
-            disabled={clockSaving || !config}
-            onClick={() => {
-              setClockInput('16/12/2026 12:00:00');
-              void handleClockUpdate('16/12/2026 12:00:00');
-            }}
-          >
-            Restablecer
-          </button>
-        </form>
-        {clockProblem ? (
-          <div className="problem-box">
-            <strong>
-              HTTP {clockProblem.status} — {clockProblem.title}
-            </strong>
-            {clockProblem.detail ? <div>{clockProblem.detail}</div> : null}
-          </div>
-        ) : null}
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }

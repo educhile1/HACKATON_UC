@@ -83,6 +83,7 @@ func main() {
 		AgendaStore:              store,
 		OfertasCupoStore:         store,
 		CasosAceptacionStore:     store,
+		DashboardStore:           store,
 	})
 
 	// Strict anti-Slowloris HTTP timeouts & header limits.

@@ -50,6 +50,7 @@ type RouterDeps struct {
 	AgendaStore              AgendaStore
 	OfertasCupoStore         OfertasCupoStore
 	CasosAceptacionStore     CasosAceptacionStore
+	DashboardStore           DashboardStore
 	// ExtraV1Routes allows tests or future domain modules to register versioned routes
 	// inside the authenticated /api/v1 middleware boundary.
 	ExtraV1Routes func(r chi.Router)
@@ -189,6 +190,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 		pub.Post("/api/v1/demo/agenda/evaluar-cancelacion", handleEvaluarCancelacion)
 		pub.Post("/api/v1/demo/agenda/validar-transicion", handleValidarTransicion)
 		pub.Get("/api/v1/demo/pacientes/{paciente_id}/riesgo-inasistencia", handleGetRiesgoInasistenciaPaciente(deps))
+		// Public demo endpoints for the Jefa del Centro dynamic dashboard.
+		pub.Get("/api/v1/demo/dashboard/resumen", handleDashboardResumen(deps))
+		pub.Get("/api/v1/demo/dashboard/ofertas", handleDashboardOfertas(deps))
+		pub.Get("/api/v1/demo/dashboard/recordatorios-priorizados", handleDashboardRecordatorios(deps))
 	})
 
 	// Strictly versioned API surface (/api/v1/).
@@ -243,6 +248,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 		v1.Post("/agenda/evaluar-cancelacion", handleEvaluarCancelacion)
 		v1.Post("/agenda/validar-transicion", handleValidarTransicion)
 		v1.Get("/pacientes/{paciente_id}/riesgo-inasistencia", handleGetRiesgoInasistenciaPaciente(deps))
+		// Authenticated endpoints for the Jefa del Centro dynamic dashboard.
+		v1.Get("/dashboard/resumen", handleDashboardResumen(deps))
+		v1.Get("/dashboard/ofertas", handleDashboardOfertas(deps))
+		v1.Get("/dashboard/recordatorios-priorizados", handleDashboardRecordatorios(deps))
 
 		if deps.ExtraV1Routes != nil {
 			deps.ExtraV1Routes(v1)
