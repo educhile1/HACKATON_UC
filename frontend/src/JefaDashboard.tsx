@@ -101,6 +101,34 @@ function estadoOfertaLabel(codigo: string, nombre: string): string {
   return `● ${nombre}`;
 }
 
+function buildDashboardUrls(params: {
+  centroId: string;
+  especialidadCodigo: string;
+  desde: string;
+  hasta: string;
+  estadoOferta: string;
+  busquedaOferta: string;
+}) {
+  const baseParams = new URLSearchParams();
+  if (params.centroId) baseParams.set('centro_id', params.centroId);
+  if (params.especialidadCodigo) baseParams.set('especialidad_codigo', params.especialidadCodigo);
+  if (params.desde.trim()) baseParams.set('desde', params.desde.trim());
+  if (params.hasta.trim()) baseParams.set('hasta', params.hasta.trim());
+
+  const ofertasParams = new URLSearchParams(baseParams);
+  if (params.estadoOferta) ofertasParams.set('estado', params.estadoOferta);
+  if (params.busquedaOferta.trim()) ofertasParams.set('q', params.busquedaOferta.trim());
+
+  const recParams = new URLSearchParams(baseParams);
+  recParams.set('fecha_referencia', '16/12/2026');
+
+  return {
+    resumenUrl: `/api/v1/demo/dashboard/resumen?${baseParams.toString()}`,
+    ofertasUrl: `/api/v1/demo/dashboard/ofertas?${ofertasParams.toString()}`,
+    recUrl: `/api/v1/demo/dashboard/recordatorios-priorizados?${recParams.toString()}`,
+  };
+}
+
 export function JefaDashboard() {
   const [centroId, setCentroId] = useState('');
   const [especialidadCodigo, setEspecialidadCodigo] = useState('');
@@ -119,25 +147,19 @@ export function JefaDashboard() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const baseParams = new URLSearchParams();
-      if (centroId) baseParams.set('centro_id', centroId);
-      if (especialidadCodigo) baseParams.set('especialidad_codigo', especialidadCodigo);
-      if (desde.trim()) baseParams.set('desde', desde.trim());
-      if (hasta.trim()) baseParams.set('hasta', hasta.trim());
-
-      const ofertasParams = new URLSearchParams(baseParams);
-      if (estadoOferta) ofertasParams.set('estado', estadoOferta);
-      if (busquedaOferta.trim()) ofertasParams.set('q', busquedaOferta.trim());
-
-      const recParams = new URLSearchParams(baseParams);
-      recParams.set('fecha_referencia', '16/12/2026');
+      const { resumenUrl, ofertasUrl, recUrl } = buildDashboardUrls({
+        centroId,
+        especialidadCodigo,
+        desde,
+        hasta,
+        estadoOferta,
+        busquedaOferta,
+      });
 
       const [resData, ofData, recData] = await Promise.all([
-        fetchJson<DashboardResumen>(`/api/v1/demo/dashboard/resumen?${baseParams.toString()}`),
-        fetchJson<DashboardOferta[]>(`/api/v1/demo/dashboard/ofertas?${ofertasParams.toString()}`),
-        fetchJson<DashboardRecordatorio[]>(
-          `/api/v1/demo/dashboard/recordatorios-priorizados?${recParams.toString()}`,
-        ),
+        fetchJson<DashboardResumen>(resumenUrl),
+        fetchJson<DashboardOferta[]>(ofertasUrl),
+        fetchJson<DashboardRecordatorio[]>(recUrl),
       ]);
       setResumen(resData);
       setOfertas(ofData);
@@ -151,25 +173,19 @@ export function JefaDashboard() {
 
   useEffect(() => {
     let active = true;
-    const baseParams = new URLSearchParams();
-    if (centroId) baseParams.set('centro_id', centroId);
-    if (especialidadCodigo) baseParams.set('especialidad_codigo', especialidadCodigo);
-    if (desde.trim()) baseParams.set('desde', desde.trim());
-    if (hasta.trim()) baseParams.set('hasta', hasta.trim());
-
-    const ofertasParams = new URLSearchParams(baseParams);
-    if (estadoOferta) ofertasParams.set('estado', estadoOferta);
-    if (busquedaOferta.trim()) ofertasParams.set('q', busquedaOferta.trim());
-
-    const recParams = new URLSearchParams(baseParams);
-    recParams.set('fecha_referencia', '16/12/2026');
+    const { resumenUrl, ofertasUrl, recUrl } = buildDashboardUrls({
+      centroId,
+      especialidadCodigo,
+      desde,
+      hasta,
+      estadoOferta,
+      busquedaOferta,
+    });
 
     void Promise.all([
-      fetchJson<DashboardResumen>(`/api/v1/demo/dashboard/resumen?${baseParams.toString()}`),
-      fetchJson<DashboardOferta[]>(`/api/v1/demo/dashboard/ofertas?${ofertasParams.toString()}`),
-      fetchJson<DashboardRecordatorio[]>(
-        `/api/v1/demo/dashboard/recordatorios-priorizados?${recParams.toString()}`,
-      ),
+      fetchJson<DashboardResumen>(resumenUrl),
+      fetchJson<DashboardOferta[]>(ofertasUrl),
+      fetchJson<DashboardRecordatorio[]>(recUrl),
     ])
       .then(([resData, ofData, recData]) => {
         if (!active) return;

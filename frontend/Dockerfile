@@ -5,6 +5,8 @@
 # In production CI, pin base images by immutable digest (@sha256:...).
 # ==============================================================================
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24 AS runtime-base
+USER 0
+RUN apk upgrade --no-cache
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
 COPY nginx/security-headers.conf /etc/nginx/security-headers.conf
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
