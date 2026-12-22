@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { getHealthz, getReadyz } from './api/client';
-import { loadRuntimeConfig, type RuntimeConfig } from './config/runtimeConfig';
+import { BrandLogo } from './BrandLogo';
 import { JefaDashboard } from './JefaDashboard';
 import { QaPanel } from './QaPanel';
 import { SecretariaPanel } from './SecretariaPanel';
@@ -11,16 +11,11 @@ type ProbeStatus = 'loading' | 'ok' | 'error';
 
 export function App() {
   const [mode, setMode] = useState<AppMode>('ingreso');
-  const [config, setConfig] = useState<RuntimeConfig | null>(null);
   const [health, setHealth] = useState<ProbeStatus>('loading');
   const [ready, setReady] = useState<ProbeStatus>('loading');
 
   useEffect(() => {
     let active = true;
-    void loadRuntimeConfig().then((cfg) => {
-      if (!active) return;
-      setConfig(cfg);
-    });
     void getHealthz()
       .then(() => {
         if (active) setHealth('ok');
@@ -56,12 +51,11 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <header className="hero-banner">
+      <header className="hero-banner aurora-header">
         <div className={wide ? 'container container-wide' : 'container'}>
           <div className="hero-top">
-            <div>
-              <span className="hero-kicker">Red de Salud Ambulatoria · Chile</span>
-              <h1>{config?.appName ?? 'Aurora Salud'}</h1>
+            <div className="header-brand-stack">
+              <BrandLogo />
               <p className="hero-subtitle">{subtitle}</p>
             </div>
             <div className="hero-status">

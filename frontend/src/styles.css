@@ -1176,6 +1176,130 @@ pre {
   background: #fff5f5;
 }
 
+/* ==================== Identidad Clínica Centro Médico Aurora (UC CHRISTUS) ==================== */
+:root {
+  --aurora-bg: #f8fafc;
+  --aurora-surface: #ffffff;
+  --aurora-border: #e5e7eb;
+  --aurora-primary: #6b1f7c;
+  --aurora-primary-hover: #531760;
+  --aurora-navy: #1b365d;
+  --aurora-teal: #00a396;
+  --aurora-gold: #f2a900;
+}
+
+body {
+  background: var(--aurora-bg);
+  color: #0f172a;
+}
+
+.aurora-header {
+  background: #ffffff;
+  color: var(--aurora-navy);
+  border-top: 4px solid var(--aurora-primary);
+  border-bottom: 1px solid var(--aurora-border);
+  padding: 0.9rem 1.25rem;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+}
+
+.aurora-header .hero-subtitle {
+  color: #475569;
+  font-size: 0.86rem;
+  margin-top: 0.25rem;
+}
+
+.aurora-header .status-pill {
+  background: #f8fafc;
+  border: 1px solid var(--aurora-border);
+  color: var(--aurora-navy);
+}
+
+.brand-logo {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  border-radius: 8px;
+}
+
+.header-brand-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.card {
+  background: var(--aurora-surface);
+  border: 1px solid var(--aurora-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+button {
+  background: var(--aurora-primary);
+  color: #ffffff;
+}
+
+button:hover:not(:disabled) {
+  background: var(--aurora-primary-hover);
+}
+
+.btn-teal {
+  background: var(--aurora-teal);
+}
+
+.btn-teal:hover:not(:disabled) {
+  background: #00857a;
+}
+
+.mode-navy {
+  border-top: 5px solid var(--aurora-primary);
+}
+
+.mode-teal {
+  border-top: 5px solid var(--aurora-teal);
+}
+
+.icon-navy {
+  background: #f3e8ff;
+  color: var(--aurora-primary);
+}
+
+.chip-active {
+  background: var(--aurora-primary);
+  border-color: var(--aurora-primary);
+}
+
+.chip-active:hover:not(:disabled) {
+  background: var(--aurora-primary-hover);
+}
+
+.gcal-box-header {
+  background: var(--aurora-navy);
+}
+
+/* Regla 1 y 2: Altura uniforme 42px y alineación base en barras de filtro */
+.filter-grid {
+  align-items: end;
+}
+
+.filter-field input[type="text"],
+.filter-field input[type="date"],
+.filter-field select,
+.date-nav button,
+.sec-search-row input[type="text"],
+.sec-search-row button {
+  height: 42px;
+  min-height: 42px;
+  max-height: 42px;
+  box-sizing: border-box;
+}
+
+/* Regla 4: Foco accesible WCAG 2.1 AA */
+:focus-visible {
+  outline: 3px solid var(--aurora-primary);
+  outline-offset: 2px;
+}
+
 .gcal-event:hover {
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
 }
