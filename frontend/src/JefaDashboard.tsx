@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { DonutChart, GroupedBarChart, RecoveryGauge } from './Charts';
+import { ChileDatePicker } from './ChileDatePicker';
 
 interface GrupoMetrics {
   readonly codigo: string;
@@ -266,24 +267,24 @@ export function JefaDashboard() {
               ))}
             </select>
           </label>
-          <label className="filter-field">
-            <span>Desde (DD/MM/YYYY)</span>
-            <input
-              type="text"
+          <div className="filter-field">
+            <span className="filter-label">Desde (DD/MM/YYYY)</span>
+            <ChileDatePicker
+              label="Desde"
               value={desde}
-              onChange={(e) => setDesde(e.target.value)}
-              placeholder="16/12/2026"
+              max={hasta || undefined}
+              onChange={setDesde}
             />
-          </label>
-          <label className="filter-field">
-            <span>Hasta (DD/MM/YYYY)</span>
-            <input
-              type="text"
+          </div>
+          <div className="filter-field">
+            <span className="filter-label">Hasta (DD/MM/YYYY)</span>
+            <ChileDatePicker
+              label="Hasta"
               value={hasta}
-              onChange={(e) => setHasta(e.target.value)}
-              placeholder="18/12/2026"
+              min={desde || undefined}
+              onChange={setHasta}
             />
-          </label>
+          </div>
           <div className="filter-actions">
             <button type="button" className="btn btn-secondary" onClick={handleResetFilters}>
               Limpiar
@@ -383,16 +384,25 @@ export function JefaDashboard() {
           <article className="card">
             <h2>Detalle por Especialidad y Centro</h2>
             <div className="table-wrap">
-              <table className="dash-table">
+              <table className="dash-table dash-table-fixed">
+                <colgroup>
+                  <col className="col-label" />
+                  <col className="col-metric" />
+                  <col className="col-metric" />
+                  <col className="col-metric" />
+                  <col className="col-metric" />
+                  <col className="col-metric" />
+                  <col className="col-metric" />
+                </colgroup>
                 <thead>
                   <tr>
                     <th>Especialidad (NT N°231)</th>
-                    <th>Total Citas</th>
-                    <th>Liberados</th>
-                    <th>Recuperados</th>
-                    <th>No asistió</th>
-                    <th>Cancelada tardía</th>
-                    <th>Sin recuperar</th>
+                    <th className="col-num">Total Citas</th>
+                    <th className="col-num">Liberados</th>
+                    <th className="col-num">Recuperados</th>
+                    <th className="col-num">No asistió</th>
+                    <th className="col-num">Cancelada tardía</th>
+                    <th className="col-num">Sin recuperar</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -408,18 +418,18 @@ export function JefaDashboard() {
                         <td>
                           <strong>{g.nombre}</strong>
                         </td>
-                        <td>{g.total_citas}</td>
-                        <td>
+                        <td className="col-num">{g.total_citas}</td>
+                        <td className="col-num">
                           <span className="pill-num pill-purple">{g.cupos_liberados}</span>
                         </td>
-                        <td>
+                        <td className="col-num">
                           <span className="pill-num pill-ok">{g.cupos_recuperados}</span>
                         </td>
-                        <td>
+                        <td className="col-num">
                           <span className="pill-num pill-err">{g.no_asistio}</span>
                         </td>
-                        <td>{g.cancelada_tardia_lt_60}</td>
-                        <td>{g.cancelada_a_tiempo_sin_recuperar}</td>
+                        <td className="col-num">{g.cancelada_tardia_lt_60}</td>
+                        <td className="col-num">{g.cancelada_a_tiempo_sin_recuperar}</td>
                       </tr>
                     ))
                   )}
@@ -428,16 +438,25 @@ export function JefaDashboard() {
             </div>
 
             <div className="table-wrap">
-              <table className="dash-table">
+              <table className="dash-table dash-table-fixed dash-table-total">
+                <colgroup>
+                  <col className="col-label" />
+                  <col className="col-metric" />
+                  <col className="col-metric" />
+                  <col className="col-metric" />
+                  <col className="col-metric" />
+                  <col className="col-metric" />
+                  <col className="col-metric" />
+                </colgroup>
                 <thead>
                   <tr>
                     <th>Centro</th>
-                    <th>Total Citas</th>
-                    <th>Liberados</th>
-                    <th>Recuperados</th>
-                    <th>No asistió</th>
-                    <th>Cancelada tardía</th>
-                    <th>Sin recuperar</th>
+                    <th className="col-num">Total Citas</th>
+                    <th className="col-num">Liberados</th>
+                    <th className="col-num">Recuperados</th>
+                    <th className="col-num">No asistió</th>
+                    <th className="col-num">Cancelada tardía</th>
+                    <th className="col-num">Sin recuperar</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -455,12 +474,24 @@ export function JefaDashboard() {
                             {g.codigo} — {g.nombre}
                           </strong>
                         </td>
-                        <td>{g.total_citas}</td>
-                        <td>{g.cupos_liberados}</td>
-                        <td>{g.cupos_recuperados}</td>
-                        <td>{g.no_asistio}</td>
-                        <td>{g.cancelada_tardia_lt_60}</td>
-                        <td>{g.cancelada_a_tiempo_sin_recuperar}</td>
+                        <td className="col-num">
+                          <strong>{g.total_citas}</strong>
+                        </td>
+                        <td className="col-num">
+                          <span className="pill-num pill-purple">{g.cupos_liberados}</span>
+                        </td>
+                        <td className="col-num">
+                          <span className="pill-num pill-ok">{g.cupos_recuperados}</span>
+                        </td>
+                        <td className="col-num">
+                          <span className="pill-num pill-err">{g.no_asistio}</span>
+                        </td>
+                        <td className="col-num">
+                          <strong>{g.cancelada_tardia_lt_60}</strong>
+                        </td>
+                        <td className="col-num">
+                          <strong>{g.cancelada_a_tiempo_sin_recuperar}</strong>
+                        </td>
                       </tr>
                     ))
                   )}

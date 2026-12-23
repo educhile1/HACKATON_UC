@@ -176,7 +176,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export function SecretariaPanel() {
   const [secretaria, setSecretaria] = useState(SECRETARIAS[0] ?? 'María González (Admisión)');
-  const [refClock, setRefClock] = useState('16/12/2026 10:15:00');
+  const [refClock, setRefClock] = useState('16/12/2026 12:00:00');
   const [fecha, setFecha] = useState('16/12/2026');
   const [showSedeFilters, setShowSedeFilters] = useState(false);
 
@@ -552,7 +552,7 @@ export function SecretariaPanel() {
               title="Reloj de referencia (DD/MM/YYYY HH:MM:SS)"
               value={refClock}
               onChange={(e) => setRefClock(e.target.value)}
-              placeholder="16/12/2026 10:15:00"
+              placeholder="16/12/2026 12:00:00"
             />
 
             <button

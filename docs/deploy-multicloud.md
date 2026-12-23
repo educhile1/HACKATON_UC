@@ -47,3 +47,50 @@ El frontend genera un **único artefacto estático inmutable** (`dist/` o la ima
 - [ ] **HSTS:** Activar `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload` exclusivamente cuando todo el dominio sirva HTTPS.
 - [ ] **Trusted Types:** Promover `require-trusted-types-for 'script'; trusted-types app-default` de `Report-Only` a *enforce* en `Content-Security-Policy` tras validar cero violaciones.
 - [ ] **Firma y SBOM:** Fijar todas las GitHub Actions por SHA completo de commit, adjuntar SBOM CycloneDX y habilitar firma **Cosign** antes de promover imágenes a producción.
+
+---
+
+## Despliegue Activo en GCP (Referencia Operativa)
+
+La aplicación está desplegada en modo **Demo / bajo costo** en **Google Cloud Platform** (`southamerica-west1` — Santiago de Chile) usando **Cloud Build**, **Artifact Registry**, **Secret Manager**, **Cloud SQL PostgreSQL 18** y **Cloud Run** (sin requerir Docker Desktop local).
+
+| Recurso | Detalle |
+|---|---|
+| **Frontend (`aurora-frontend`)** | https://aurora-frontend-131876034273.southamerica-west1.run.app (`nginx-unprivileged` UID `101`, `apk upgrade --no-cache`, proxy HTTPS `/api/*`, `/auth/*` y `/readyz`) |
+| **Backend API (`aurora-api`)** | https://aurora-api-131876034273.southamerica-west1.run.app (Go `1.27.5` Distroless + sidecar `cloud-sql-proxy` en `127.0.0.1:5432`, health-check `/readiness:9090`, `scale-to-zero`) |
+| **Migrador (`aurora-migrator`)** | Cloud Run Job one-shot (`goose up`, **v20**) con sidecar `cloud-sql-proxy` |
+| **Base de Datos (`aurora-pg18`)** | Cloud SQL **PostgreSQL 18** (`db-f1-micro`, 10 GB SSD, `America/Santiago`, BD `hackaton_uc`, roles `app_migrator` y `app_runtime`, extensión `btree_gist`) |
+| **Artifact Registry** | Repositorio Docker `aurora` en `southamerica-west1` (`api`, `migrator`, `frontend`) |
+| **Secret Manager** | `aurora-db-admin-pass`, `aurora-db-migrator-pass`, `aurora-db-runtime-pass` |
+
+### Manifiestos de despliegue GCP en el repositorio
+- [`cloudbuild.gcp.yaml`](../cloudbuild.gcp.yaml): compila y sube las 3 imágenes (`api`, `migrator`, `frontend`) a Artifact Registry.
+- [`cloudbuild.dbinit.yaml`](../cloudbuild.dbinit.yaml): endurecimiento inicial de `aurora-pg18` (`schema app`, `btree_gist`, `timezone=America/Santiago`, `DateStyle=SQL, DMY`, permisos mínimos).
+- [`cloudrun-migrator.yaml`](../cloudrun-migrator.yaml): Cloud Run Job `aurora-migrator` + sidecar `cloud-sql-proxy`.
+- [`cloudrun-api.yaml`](../cloudrun-api.yaml): Cloud Run Service `aurora-api` + sidecar `cloud-sql-proxy`.
+- [`.gcloudignore`](../.gcloudignore): excluye secretos/cachés y permite subir `frontend/dist/` a Cloud Build.
+
+### Notas técnicas del despliegue en Cloud Run
+- **Proxy HTTPS en Nginx:** [`frontend/nginx/default.conf.template`](../frontend/nginx/default.conf.template) usa `proxy_pass ${BACKEND_ORIGIN};`, `proxy_ssl_server_name on;` y `Host $proxy_host;` para funcionar tanto en local (`http://api:8080` en [`docker-compose.yml`](../docker-compose.yml)) como contra Cloud Run (`https://aurora-api-...run.app`).
+- **Sonda de salud en barra superior:** Google Cloud Run reserva `/healthz` en su borde con `404`; por eso [`frontend/src/App.tsx`](../frontend/src/App.tsx) valida `API OK` y `BD OK` primero con `/readyz` y usa `/healthz` solo como fallback.
+- **Variables obligatorias en producción (sin modo demo):**
+  ```env
+  APP_ENV=production
+  AUTH_MODE=oidc                          # dev_mock falla al arranque en production (fail-fast)
+  OIDC_ISSUER_URL=https://idp.tu-dominio.cl/...
+  OIDC_AUDIENCE=hackaton-uc-api
+  OIDC_JWKS_URL=https://idp.tu-dominio.cl/.../jwks
+  ALLOWED_ORIGINS=https://app.tu-dominio.cl
+  TRUST_PROXY_HEADERS=true                # Solo detrás del Load Balancer / WAF gestionado
+  DB_SSLMODE=verify-full
+  DB_AUTH_PROVIDER=gcp_cloudsql_iam       # o aws_rds_iam
+  ```
+
+### Dar de baja la demo en GCP (volver a costo \$0)
+```powershell
+$REGION = "southamerica-west1"
+$PROJECT_ID = "<TU_PROJECT_ID>"
+gcloud run services delete aurora-frontend aurora-api --region $REGION --project $PROJECT_ID --quiet
+gcloud run jobs delete aurora-migrator --region $REGION --project $PROJECT_ID --quiet
+gcloud sql instances delete aurora-pg18 --project $PROJECT_ID --quiet
+```

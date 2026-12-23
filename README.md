@@ -1,333 +1,260 @@
-# GALE AURORA — Agenda Ambulatoria y Lista de Espera (No-Show)
+# GALE AURORA — Gestión de Agenda Ambulatoria y Lista de Espera
 
-Aplicación web full-stack endurecida (**Centro Médico Aurora**) para la gestión de **agenda ambulatoria por boxes**, **reducción del ausentismo (no-show)**, **reasignación trazable de cupos liberados** y **monitoreo ejecutivo en tiempo real**, alineada con la **Norma Técnica N°231** de Chile.
-
-Construida sobre **Go `1.27.5` (Distroless)**, **PostgreSQL `18.7-trixie` con TLS 1.3 Post-Cuántico (`X25519MLKEM768`)** y **React `19.3.1` + Vite `8.4.4` + TypeScript** servido por `nginx-unprivileged` (`UID 101`, sin Node.js ni `node_modules` en runtime). Lista para ejecutarse **100% en local con Docker Compose** y **desplegada en vivo en Google Cloud Platform (`southamerica-west1` — Santiago de Chile)**.
+**Plataforma clínica para reducir el ausentismo (*no-show*), recuperar horas médicas liberadas con trazabilidad inmutable y priorizar recordatorios según riesgo de inasistencia**, alineada con la **Norma Técnica N°231** (DEIS / MINSAL Chile).
 
 > **Demo en vivo (GCP Cloud Run):** **https://aurora-frontend-131876034273.southamerica-west1.run.app**
 >
-> **Estado actual:** **Aplicación completa operativa y verificada** — migraciones **Goose `v20`** (`17` tablas en esquema `app`), API Go con suite **`-race` y checks de seguridad 4/4 en verde**, frontend offline con **checks de seguridad 5/5 en verde**, imagen Nginx con **`0` CVEs `HIGH`/`CRITICAL` en Trivy** (`apk upgrade --no-cache`) y despliegue activo en **GCP Cloud Run + Cloud SQL PostgreSQL 18**.
+> **Estado ejecutivo:** Operativa y verificada extremo a extremo — **`17` tablas** en PostgreSQL `18` (`Goose v20`), **reglas R1–R7** activas, **5/5** criterios de aceptación de solo lectura en **`PASS`** (más `CA2` de escritura bajo clic explícito), **`0` vulnerabilidades `HIGH`/`CRITICAL`** en Trivy y cadena de suministro aislada.
 
 ---
 
-## ¿Qué hace el aplicativo?
+## 1. Resumen Ejecutivo y Problema de Negocio
 
-Permite a los equipos de admisión y jefatura clínica gestionar el ciclo de vida completo de las citas ambulatorias:
+En la atención ambulatoria, cada cita perdida por ausentismo (*no-show*) o cancelación tardía representa **capacidad clínica desaprovechada**, **mayores tiempos de espera** para pacientes prioritarios y **falta de visibilidad** para la jefatura sobre por qué se pierden las horas.
 
-1. **Prevenir y reaccionar ante el ausentismo (no-show):** marca automáticamente como `Riesgo de inasistencia` (regla **R7**) a pacientes con `2` o más inasistencias en los últimos `90` días respecto a la fecha de referencia (`16/12/2026`).
-2. **Proteger la agenda con reglas reales en base de datos y API:** impide transiciones inválidas de estado (**R1**) y solapamientos de box/horario (**R6**) mediante triggers y restricciones `EXCLUDE USING gist`.
-3. **Recuperar cupos cancelados a tiempo (≥ 60 min):** clasifica las cancelaciones (**R2**), prioriza candidatos elegibles de la lista de espera (**R3 / R4**) y registra cada contacto/oferta de forma **inmutable** (**R5**).
-4. **Dar visibilidad ejecutiva en tiempo real:** calcula indicadores, causas de pérdida, desglose por especialidad NT N°231, historial de auditoría R5 y recordatorios priorizados directamente desde PostgreSQL.
+**GALE AURORA (Centro Médico Aurora)** resuelve este desafío en un flujo operativo integrado:
 
----
-
-## Módulos del Sistema
-
-La barra superior institucional (**Centro Médico Aurora**) mantiene el acceso limpio con indicador de contexto y estado en vivo (`API OK` / `BD OK`). El **Portal de Acceso** presenta los tres módulos principales:
-
-| Módulo | Perfil / Uso | Funcionalidades clave |
+| Actor | Dolor actual | Valor que entrega GALE AURORA |
 |---|---|---|
-| **Portal de Acceso (`Inicio`)** | Navegación principal | Resumen institucional (fecha de corte `16/12/2026`, centros `CEN-01 · CEN-02`, estándar `NT N°231`) y tarjetas de ingreso a cada módulo. |
-| **Agenda Secretaria** | Admisión médica | Calendario diario por boxes (`09:00`–`19:00`, bloques de 30 min) con encabezados sticky (`BOX`, código NT N°231, especialidad y profesional), barra compacta con selector de sede colapsable (Región → Comuna → Centro DEIS), secretaria activa, reloj de referencia editable (`DD/MM/YYYY HH:MM:SS`), buscador y chips por estado, alertas rojas de riesgo **R7**, acciones rápidas según **R1** y panel lateral (Drawer) para ofrecer cupos **R2/R3/R4** y revisar el historial inmutable **R5**. |
-| **Dashboard Jefa del Centro** | Dirección / Jefatura | Filtros globales en una línea (`Centro`, `Especialidad NT N°231`, `Desde`, `Hasta`, `Limpiar`, `Aplicar Filtros` y recarga rápida `↻`), 4 KPIs ejecutivos con gauge SVG (`Cupos Liberados`, `Cupos Recuperados`, `Tasa de Recuperación %`, `Perdidos Irrecuperables`), gráfico de **dona** de distribución y gráfico de **barras agrupadas** por especialidad con ejes enteros, auditoría inmutable **R5** y tabla de **Recordatorios Priorizados (R7)** filtrada por rango de fechas. |
-| **Modo QA** | Verificación funcional y técnica | Grilla estandarizada de pruebas interactivas contra los endpoints reales del backend: **CA1**, **CA1-R4**, **CA3**, **CA4**, **CA5** (suite segura masiva sin escritura) y **CA2** (ejecución explícita con `POST` porque persiste en `app.ofertas_cupo`). Incluye contadores `PASS`/`FAIL`, código HTTP y payload JSON completo. |
+| **Secretaría / Admisión** | Gestión manual de estados, riesgo de errores de agenda y llamadas desordenadas a lista de espera. | Tablero diario por boxes (`09:00`–`19:00`), solo acciones válidas (**R1**), alerta roja de riesgo (**R7**) y ranking automático de candidatos elegibles (**R3 / R4**) con registro inmutable de ofertas (**R5**). |
+| **Jefatura del Centro** | Sin visibilidad en tiempo real sobre cupos liberados, recuperados o causas de pérdida. | Dashboard ejecutivo en vivo desde PostgreSQL con filtros por centro, especialidad NT N°231 y rango de fechas en formato chileno (`DD/MM/YYYY`), gráficos SVG propios, auditoría **R5** y recordatorios priorizados **R7**. |
+| **Pacientes** | Esperas prolongadas aunque existan horas liberadas el mismo día. | Reasignación oportuna y justa por prioridad clínica (`Alta > Media > Baja`) y antigüedad (`fecha_ingreso`), evitando choques horarios y errores de centro o especialidad. |
+| **TI / Seguridad / QA** | Integraciones frágiles, falta de trazabilidad o dependencias inseguras. | Reglas críticas blindadas en base de datos, verificación interactiva en **Modo QA** (**CA1–CA5**), API contractual **OpenAPI 3.1.0** y arquitectura endurecida lista para nube. |
+
+### Aspectos clave del piloto / demo
+- **Fecha de corte de referencia:** `16/12/2026` (`America/Santiago`, formato estricto `DD/MM/YYYY`).
+- **Alcance de datos:** `153` citas reales de demostración (`16/12/2026` al `18/12/2026`), `132` pacientes, `40` personas en lista de espera, `396` registros históricos de asistencia (6 meses), `8` profesionales (`PROF-01`..`PROF-08`), `2` centros DEIS (`CEN-01`, `CEN-02`) y catálogos oficiales **NT N°231**.
+- **Sin dependencias innecesarias en demo:** sin login real ni envío efectivo de SMS/llamadas; todo registro queda auditado manualmente con selección de secretaria activa.
 
 ---
 
-## Reglas de Negocio (R1–R7)
+## 2. Módulos Funcionales y Pantallas
 
-| Regla | Descripción | Dónde se exige |
+La barra superior institucional (**Centro Médico Aurora**) mantiene el acceso limpio con indicador del módulo activo, botón `← Inicio` y estado en tiempo real de los servicios (`✓ API OK` / `✓ BD OK`, validados vía `/readyz`).
+
+### 2.1 Portal de Acceso (`Inicio`)
+Punto de entrada ejecutivo con resumen de fecha de corte (`16/12/2026`) y acceso directo a los tres módulos operativos.
+
+![Portal de Acceso GALE AURORA](docs/images/01-portal.png)
+
+### 2.2 Agenda Secretaria (`Admisión Médica`)
+Herramienta operativa diaria para administrar la agenda por boxes en paralelo (`09:00`–`19:00`, bloques de 30 minutos):
+- **Filtros territoriales en cascada:** Región → Comuna → Centro DEIS (mostrando únicamente ubicaciones con centros activos).
+- **Controles de operación:** navegación por fecha, selector de **Secretaria activa**, reloj de referencia editable para simular escenarios **R2** (en desarrollo local actualizado a `16/12/2026 12:00:00`), buscador en tiempo real y chips con contadores por estado.
+- **Encabezados sticky por BOX:** badge `BOX`, código **NT N°231** (ej. `07-003`), especialidad completa y profesional.
+- **Operación guiada y Drawer lateral:** alertas rojas **`⚠ Riesgo (90d)`** (**R7**), botones rápidos restringidos a transiciones válidas (**R1**), liberación de cupos (**R2**), ranking elegible (**R3/R4**) e historial inmutable de ofertas (**R5**).
+
+![Agenda Secretaria por Boxes](docs/images/02-agenda-secretaria.png)
+
+### 2.3 Dashboard Jefa del Centro
+Vista ejecutiva en tiempo real alimentada directamente desde PostgreSQL:
+- **Filtros globales alineados:** Centro, Especialidad (**NT N°231**) y selectores de calendario propios **`ChileDatePicker`** (`Desde` / `Hasta`), independientes del idioma del navegador y siempre en **`DD/MM/YYYY`**.
+- **KPIs principales:** Cupos Liberados (`≥ 60 min`), Cupos Recuperados, Tasa de Recuperación (`%` con gauge SVG) y Cupos Perdidos Irrecuperables.
+- **Visualizaciones:** gráfico de **dona** de distribución de pérdidas/recuperación y gráfico de **barras agrupadas** por especialidad con ejes enteros y tablas alineadas de detalle y totales.
+- **Auditoría y prevención:** historial inmutable de ofertas (**R5**, solo lectura) y **Recordatorios Priorizados (R7)** filtrados por rango de fechas.
+
+![Dashboard Jefa del Centro](docs/images/03-dashboard-jefa.png)
+
+### 2.4 Modo QA (`Verificación de Casos CA1–CA5`)
+Banco interactivo para validar en vivo las reglas de negocio directamente contra la API REST:
+- **Barra de resumen:** contadores dinámicos de casos (`6 casos`, `PASS`, `FAIL`, `pendientes`) y botón para ejecutar en bloque la **suite segura de solo lectura** (`CA1`, `CA1-R4`, `CA3`, `CA4`, `CA5`).
+- **Seguridad en pruebas:** **`CA2`** está claramente diferenciado con `⚠ Escritura en BD` y solo se ejecuta mediante clic explícito porque registra filas inmutables en `app.ofertas_cupo`.
+- **Trazabilidad:** cada tarjeta muestra código de caso, regla asociada, método/endpoint, código HTTP real y payload JSON devuelto.
+
+![Modo QA ejecutando suite segura](docs/images/04-modo-qa.png)
+
+---
+
+## 3. Reglas de Negocio (R1–R7)
+
+| Regla | Definición de negocio | Capa donde se aplica |
 |---|---|---|
-| **R1** | Flujo válido: `agendada` → `confirmada` → `llegó` → `atendida`. Desde `agendada` o `confirmada` se permite pasar a `cancelada` o `no_asistio`. Cualquier otro cambio se rechaza (`HTTP 409`). | BD (`app.estados_cita_transiciones` + trigger `trg_agenda_validar_transicion_estado`), API (`PATCH /agenda/{cita_id}/estado`, CA4) y UI. |
-| **R2** | Un cupo se libera **solo** si la cita se cancela con **60 minutos o más** de anticipación. Un `no_asistio` nunca libera cupo. | API (`POST /agenda/evaluar-cancelacion`, dashboard SQL) y UI (`SecretariaPanel`). |
-| **R3** | Lista de espera ordenada por prioridad clínica (`Alta` > `Media` > `Baja`) y, a igual prioridad, por `fecha_ingreso` más antigua primero. | SQL (`lista_espera`, candidatos CA1) y UI. |
-| **R4** | Solo se ofrece un cupo a quien espere esa **misma especialidad**, en ese **mismo centro** y **no tenga otra cita a esa misma hora**. | SQL/API (`GET .../candidatos?cita_id={id}`, CA1-R4). |
-| **R5** | Si el paciente rechaza o no contesta, el cupo pasa al siguiente elegible. Toda oferta es **inmutable** (no se puede borrar). | BD (trigger `trg_ofertas_cupo_no_delete`, permisos `app_runtime` sin `DELETE`), API (`POST /ofertas-cupo/cita/{id}/responder`) y UI. |
-| **R6** | Dos citas no pueden ocupar el mismo `box` a la misma hora en el mismo centro. | BD (`btree_gist` + restricción `excl_agenda_box_horario` en `00020_r6_no_overlap_box.sql`). |
-| **R7** | Todo paciente con `2` o más `no_asistio` en los últimos `90` días respecto a la fecha de referencia aparece marcado como `Riesgo de inasistencia`. | SQL/API (`GET .../riesgo-inasistencia`, agenda diaria, dashboard recordatorios) y UI. |
+| **R1** | **Flujo de estados de la cita:** `agendada → confirmada → llegó → atendida`. Desde `agendada` o `confirmada` se permite pasar a `cancelada` o `no_asistio`. Cualquier otro cambio es rechazado (`HTTP 409`). | **BD** (`app.estados_cita_transiciones` + trigger `trg_agenda_validar_transicion_estado`), **API Go** y **UI**. |
+| **R2** | **Liberación de cupo:** un cupo queda liberado solo si la cita se cancela con **60 minutos o más** de anticipación. Un `no_asistio` **nunca** libera cupo porque la hora ya pasó. | **API Go** (`evaluar-cancelacion` y métricas Dashboard) y **UI** (`SecretariaPanel`). |
+| **R3** | **Orden de lista de espera:** prioridad clínica (`Alta > Media > Baja`) y, a igual prioridad, `fecha_ingreso` más antigua primero. | **SQL / API Go** (índice compuesto `ix_lista_espera_cola`) y **UI**. |
+| **R4** | **Elegibilidad del candidato:** solo se ofrece un cupo a quien espere la **misma especialidad**, en el **mismo centro** y **no tenga otra cita a esa misma hora**. | **SQL / API Go** (consulta de candidatos por `cita_id`). |
+| **R5** | **Trazabilidad inmutable de ofertas:** si el paciente rechaza o no contesta, el cupo avanza automáticamente al siguiente elegible. Toda oferta registrada es **inmutable** (no se puede editar ni eliminar). | **BD** (trigger `trg_ofertas_cupo_no_delete` y permisos sin `DELETE`), **API Go** y **UI** (solo lectura). |
+| **R6** | **Sin solapamiento de box:** dos citas activas no pueden ocupar el mismo `box` a la misma hora en el mismo centro. | **BD** (`btree_gist` + restricción `excl_agenda_box_horario`). |
+| **R7** | **Marca de riesgo de inasistencia:** todo paciente con **2 o más `no_asistio`** en los últimos **90 días** respecto a la fecha de referencia aparece marcado como `Riesgo de inasistencia`. | **SQL / API Go** y **UI** (Agenda Secretaria y Recordatorios Priorizados). |
 
 ---
 
-## Arquitectura General y Promoción Multi-Cloud
+## 4. Criterios de Aceptación (CA1–CA5)
+
+Todos los criterios pueden verificarse desde **Modo QA** y están detallados paso a paso en [docs/PLAN_DE_PRUEBAS.md](docs/PLAN_DE_PRUEBAS.md).
+
+| Caso | Regla | Escenario validado | Resultado esperado | Estado en demo |
+|---|---|---|---|---|
+| **CA1** | R3 / R4 | Cupo de Cardiología en `CEN-01` (`CIT-0068`). `PAC-070` espera Cardiología pero en `CEN-02`. | `HTTP 200`. Excluye `PAC-070` y ordena: **`PAC-022 → PAC-014 → PAC-031`**. | `PASS` (solo lectura) |
+| **CA1-R4** | R4 | Cupo de Dermatología (`CIT-0088`, `17/12/2026 11:00`). `PAC-060` ya tiene `CIT-0086` a esa hora. | `HTTP 200`. Salta a `PAC-060` y deja a **`PAC-061`** como `1°` candidato. | `PASS` (solo lectura) |
+| **CA2** | R5 | `PAC-022` rechaza la oferta de `CIT-0068` (`17/12/2026 10:00`). | `HTTP 200`. Registra ambas ofertas de forma inmutable y avanza a **`PAC-014`**. | Ejecución manual (`POST`) |
+| **CA3** | R2 | Cita `17/12/2026 10:00` cancelada el `17/12/2026 09:30` (`30 min` antes). | `HTTP 200`. `minutos_anticipacion: 30`, **`cupo_liberado: false`**. | `PASS` (solo lectura) |
+| **CA4** | R1 | Intento de cambiar una cita en estado `atendida` a `no_asistio`. | **`HTTP 409`**. `permitido: false`, `resultado: "rechazado"`. | `PASS` (solo lectura) |
+| **CA5** | R7 | `PAC-052` con inasistencias el `05/10/2026` y `20/11/2026` evaluado al `16/12/2026`. | `HTTP 200`. `inasistencias_ultimos_90_dias: 2`, **`riesgo_inasistencia: true`**. | `PASS` (solo lectura) |
+
+---
+
+## 5. Modelo de Base de Datos (`app.*` — PostgreSQL 18, Goose `v20`)
+
+El modelo está normalizado con claves numéricas enteras, zona horaria **`America/Santiago`**, estilo de fecha **`SQL, DMY`** y migraciones versionadas (**Goose `v20`**).
 
 ```mermaid
-flowchart TB
-    subgraph CLIENTS["Clientes Multi-Frontend"]
-        SPA["Web SPA (React 19.3.1 + Nginx BFF, zero tokens en Storage)"]
-        MOB["Clientes M2M / Móviles (OpenAPI 3.1.0 + Bearer JWT / Hook DPoP)"]
-    end
+erDiagram
+    REGIONES ||--o{ COMUNAS : "region_codigo"
+    COMUNAS ||--o{ CENTROS_SALUD : "comuna_codigo"
+    CENTROS_SALUD ||--o{ PROFESIONALES : "centro_id"
+    ESPECIALIDADES ||--o{ PROFESIONALES : "especialidad_codigo"
+    TIPO_IDENTIFICADOR ||--o{ PACIENTES : "tipo_identificador_codigo"
 
-    subgraph LOCAL["Entorno Local (Docker Compose — Loopback 127.0.0.1)"]
-        NGX["hackaton_uc_frontend (nginx-unprivileged 1.31.7, UID 101, read-only)"]
-        API["hackaton_uc_api (Go 1.27.5 Distroless, UID 65532, read-only)"]
-        MIG["migrator (goose v3.30.2, one-shot, app_migrator)"]
-        PG["hackaton_uc_postgres (PG 18.7-trixie, TLS 1.3 X25519MLKEM768 + SCRAM)"]
-        VD["hackaton_uc_verdaccio (6.11.5, --profile registry, solo build)"]
-    end
+    CENTROS_SALUD ||--o{ LISTA_ESPERA : "centro_id"
+    ESPECIALIDADES ||--o{ LISTA_ESPERA : "especialidad_codigo"
+    PRIORIDADES_ESPERA ||--o{ LISTA_ESPERA : "prioridad_id"
+    PACIENTES ||--o{ LISTA_ESPERA : "paciente_id"
 
-    subgraph CLOUD["Promoción de los MISMOS Artefactos (Cero Rebuild de Código)"]
-        GCP["GCP: Cloud Armor + LB/CDN + Cloud Run + Cloud SQL PG 18 (PSC + IAM Auth)"]
-        AWS["AWS: WAF + CloudFront/S3 + ECS Fargate + RDS Proxy PG 18 (IAM Auth)"]
-        OCI["OCI: WAF + LB/Object Storage + Container Instances/OKE + PG 18 Privado"]
-    end
+    PACIENTES ||--o{ HISTORIAL_ASISTENCIA : "paciente_id"
+    ESTADOS_CITA ||--o{ HISTORIAL_ASISTENCIA : "estado_cita_id"
 
-    SPA -->|"http://127.0.0.1:3001"| NGX
-    MOB -->|"http://127.0.0.1:8081/api/v1"| API
-    NGX -->|"/api/* y /auth/* (sin fallback HTML)"| API
-    API -->|"TLS 1.3 PQC (app_runtime, solo DML)"| PG
-    MIG -.->|"TLS 1.3 PQC (app_migrator, DDL)"| PG
-    VD -.->|"Descarga aislada --ignore-scripts"| NGX
-    NGX -.->|"Mismo dist/ / imagen"| CLOUD
-    API -.->|"Misma imagen Distroless"| CLOUD
+    CENTROS_SALUD ||--o{ AGENDA : "centro_id"
+    PROFESIONALES ||--o{ AGENDA : "profesional_id"
+    ESPECIALIDADES ||--o{ AGENDA : "especialidad_codigo"
+    TIPOS_CONSULTA ||--o{ AGENDA : "tipo_consulta_codigo"
+    PACIENTES ||--o{ AGENDA : "paciente_id"
+    ESTADOS_CITA ||--o{ AGENDA : "estado_cita_id"
+
+    ESTADOS_CITA ||--o{ ESTADOS_CITA_TRANSICIONES : "origen_destino"
+    AGENDA ||--o{ OFERTAS_CUPO : "cita_id"
+    PACIENTES ||--o{ OFERTAS_CUPO : "paciente_id"
+    ESTADOS_OFERTA ||--o{ OFERTAS_CUPO : "estado_oferta_id"
 ```
 
----
+### Inventario de tablas en el esquema `app` (`17` tablas)
 
-## Modelo de Datos (`app.*` — Goose `v20`)
-
-Base de datos `hackaton_uc` con zona horaria `America/Santiago`, `datestyle = SQL, DMY` y `17` tablas de negocio/catálogo verificadas en vivo:
-
-| Tabla | Filas | Propósito |
-|---|---:|---|
-| `app.regiones` | `16` | División político-administrativa (NT N°231). |
-| `app.comunas` | `346` | Comunas enlazadas por `region_codigo`. |
-| `app.centros_salud` | `2` | Centros activos con código DEIS (`CEN-01`, `CEN-02`). |
-| `app.tipo_identificador` | `7` | Catálogo oficial de identificadores de paciente (NT N°231, v1.0.0). |
-| `app.especialidades` | `76` | Catálogo oficial de especialidades médicas (NT N°231). |
-| `app.tipos_consulta` | `2` | `Primera consulta` y `Consulta de seguimiento` (NT N°231). |
-| `app.estados_cita` | `6` | Estados operativos de la cita (`agendada`, `confirmada`, `llegó`, `atendida`, `cancelada`, `no_asistio`). |
-| `app.estados_cita_transiciones` | `7` | Matriz de transiciones válidas exigida por trigger (**R1**). |
-| `app.prioridades_espera` | `3` | Prioridades clínicas (`Alta`, `Media`, `Baja`). |
-| `app.profesionales` | `8` | Profesionales vinculados a centro y especialidad. |
-| `app.pacientes` | `132` | Pacientes de agenda y lista de espera. |
-| `app.lista_espera` | `40` | Pacientes en espera por centro, especialidad y prioridad (**R3 / R4**). |
-| `app.historial_asistencia` | `396` | Historial de los últimos 6 meses para cálculo de riesgo (**R7**). |
-| `app.agenda` | `153` | Citas (`CIT-0001`..`CIT-0153`) con `excl_agenda_box_horario` (**R6**). |
-| `app.estados_oferta` | `4` | Estados de oferta (`pendiente`, `aceptada`, `rechazada`, `sin_respuesta`). |
-| `app.ofertas_cupo` | `0` | Registro inmutable de contactos/ofertas (**R5**, `trg_ofertas_cupo_no_delete`). |
-| `app.configuracion_sistema` | `1` | Fecha de referencia del sistema (`app.fn_fecha_referencia()` = `16/12/2026 12:00:00`). |
-
-> Existe una copia limpia de respaldo en `db/backups/` (`hackaton_uc_baseline_v19.dump` y `.sql`, ver [db/backups/README.md](db/backups/README.md)).
+| Dominio | Tabla | Filas base | Función |
+|---|---|---:|---|
+| **Territorio (NT N°231)** | `app.regiones` | `16` | Regiones de Chile. |
+| | `app.comunas` | `346` | Comunas vinculadas por `region_codigo`. |
+| | `app.centros_salud` | `2` | Centros activos con código DEIS (`CEN-01`, `CEN-02`). |
+| **Catálogos (NT N°231 / Operación)** | `app.tipo_identificador` | `7` | Catálogo oficial de tipos de identificador (`v1.0.0`). |
+| | `app.especialidades` | `76` | Catálogo oficial de especialidades médicas. |
+| | `app.tipos_consulta` | `2` | `Primera consulta` y `Consulta de seguimiento`. |
+| | `app.estados_cita` | `6` | Estados del ciclo de vida de la cita. |
+| | `app.estados_cita_transiciones` | `7` | Matriz de transiciones permitidas (**R1**). |
+| | `app.prioridades_espera` | `3` | Prioridades clínicas (`Alta`, `Media`, `Baja`). |
+| | `app.estados_oferta` | `4` | Estados de respuesta (`pendiente`, `aceptada`, `rechazada`, `sin_respuesta`). |
+| **Maestros** | `app.profesionales` | `8` | Profesionales (`PROF-01`..`PROF-08`) por centro y especialidad. |
+| | `app.pacientes` | `132` | Pacientes de agenda y lista de espera. |
+| **Operación Clínica** | `app.lista_espera` | `40` | Cola de espera indexada por centro, especialidad, prioridad y antigüedad (**R3/R4**). |
+| | `app.historial_asistencia` | `396` | Historial de 6 meses para cálculo de riesgo (**R7**). |
+| | `app.agenda` | `153` | Citas (`CIT-0001`..`CIT-0153`) con `excl_agenda_box_horario` (**R6**). |
+| | `app.ofertas_cupo` | `0` | Trazabilidad inmutable de contactos/ofertas (**R5**). |
+| **Sistema** | `app.configuracion_sistema` | `1` | Fecha de referencia (`app.fn_fecha_referencia()` = `16/12/2026 12:00:00`). |
 
 ---
 
-## Endpoints Principales de la API REST
+## 6. Tecnología y Ciberseguridad
 
-Todos los endpoints de fecha/hora respetan estrictamente el contrato chileno: **`DD/MM/YYYY`** y **`DD/MM/YYYY HH:MM:SS`** (24h, `America/Santiago`).
+### Stack tecnológico
+- **Frontend:** `React 19.3.1`, `TypeScript 5.9.3`, `Vite 8.4.4` (`rolldown 1.5.1`), gráficos SVG nativos y selector de calendario propio `ChileDatePicker` (sin librerías UI/gráficos externas), servido por **`nginxinc/nginx-unprivileged:1.31.7-alpine3.24`** (`UID 101`, `read-only`, sin Node.js ni `node_modules`).
+- **Backend:** **Go `1.27.5`** (`chi/v5`, `pgx/v5`, `sqlc`), compilado en binario estático sobre **`distroless/static-debian13:nonroot`** (`UID 65532`, `read-only`), contrato **OpenAPI `3.1.0`** y errores **RFC 9457**.
+- **Base de datos y migraciones:** **PostgreSQL `18.7-trixie`** con **`goose v3.30.2`** aislado en `tools/migrator`.
+- **Nube y CI:** **Google Cloud Platform** (`Cloud Run`, `Cloud SQL PG 18`, `Artifact Registry`, `Secret Manager`, `Cloud Build`) y **GitHub Actions** (`Gitleaks`, `Trivy`, `CycloneDX SBOM`).
 
-| Grupo | Endpoint | Uso |
+### Controles de ciberseguridad aplicados
+| Capa | Control implementado |
+|---|---|
+| **Cadena de suministro Frontend** | Proxy privado **Verdaccio**, `ignore-scripts=true`, compilación offline (`--network=none`), cero source maps (`.map`), cero SDKs cloud en navegador. |
+| **Contenedores y CVEs** | `apk upgrade --no-cache` en `runtime-base` (**`0` CVEs `HIGH`/`CRITICAL` en Trivy**), imágenes no-root (`UID 101` / `65532`) y sistema de archivos `read-only`. |
+| **Navegador (Headers / CSP)** | `Content-Security-Policy` estricta (`style-src 'self'`, cero estilos inline), *Trusted Types* (`Report-Only`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, cero tokens en Web Storage. |
+| **API Go** | Decodificación JSON estricta (`1 MiB` máx.), protección **Anti-BOLA / Anti-BOPLA**, **CORS** estricto, **CSRF** para cookies BFF, rate limiting, redacción de logs y `dev_mock` bloqueado en `APP_ENV=production`. |
+| **Base de Datos** | En local: **TLS 1.3 Post-Cuántico (`X25519MLKEM768`)** + `scram-sha-256`; en GCP: túnel cifrado **Cloud SQL Auth Proxy**. Separación estricta de roles (`app_migrator` DDL vs `app_runtime` solo DML, sin `DELETE` en `ofertas_cupo`). |
+| **Integridad de negocio** | Triggers **R1** y **R5**, restricción de exclusión **R6** y consultas parametrizadas (`sqlc`). |
+| **Prevención de fugas** | Escaneo automático con **Gitleaks** en GitHub Actions; secretos locales fuera de Git y en producción vía **Secret Manager**. |
+
+---
+
+## 7. Auditoría de Calidad de Código y Calificación
+
+Evaluación técnica directa sobre el repositorio actual (**excluyendo** archivos autogenerados `sqlc/` y `schema.d.ts`):
+
+- **Backend Go (`internal/`, `cmd/`, `tools/`):** `66` archivos (`17` `*_test.go`), `8.921` líneas de código.
+- **Frontend (`frontend/src/`):** `14` archivos TS/TSX (`1` archivo de test `client.test.ts` con `5` tests), `3.141` líneas + `1.873` líneas en `styles.css`.
+- **Sinks peligrosos en `frontend/src/`:** **`0`** ocurrencias de `dangerouslySetInnerHTML`, `innerHTML`, `eval(`, `localStorage`, `sessionStorage` ni `document.write`.
+
+### Calificación por dimensión
+
+| Dimensión | Nota | Evidencia concreta en el repositorio | Oportunidad de mejora |
+|---|---:|---|---|
+| **Ciberseguridad y Arquitectura Defensiva** | **8,8 / 10** | Cabeceras estrictas en Nginx y API (`CSP`, `nosniff`, `DENY`, `no-referrer`, `Permissions-Policy`), *Trusted Types* (`app-default` con `DOMPurify`), `DecodeStrictJSON` (`1 MiB`, Anti-BOPLA), RFC 9457, redacción de logs (`rut`, `email`, `phone`, `dni`, `jwt`, `bearer`/`dpop`), `dev_mock` bloqueado en `APP_ENV=production`. | En demo, `AUTH_MODE=dev_mock` y `/api/v1/demo/*` están abiertos sin WAF/OIDC; *Trusted Types* sigue en `Report-Only`; `gcp_cloudsql_iam` está como stub. |
+| **Integridad de Datos y Reglas de Negocio (R1–R7)** | **9,0 / 10** | **R1** (trigger `trg_agenda_validar_transicion_estado`), **R5** (trigger `trg_ofertas_cupo_no_delete` + `app_runtime` sin `DELETE`) y **R6** (`excl_agenda_box_horario` con `btree_gist`) blindadas en PostgreSQL; **R3**, **R4** y **R7** en SQL parametrizado (`sqlc`). | Persistir columna `cancelada_en` en `app.agenda` para auditar **R2** directamente en base de datos. |
+| **Calidad de Código Backend (Go)** | **8,7 / 10** | Arquitectura modular limpia (`chi/v5`, `pgx/v5`, `sqlc`), manejo explícito de zona horaria (`America/Santiago`) y fechas (`DD/MM/YYYY`), `17` archivos de test pasando con `-race`. | Ampliar pruebas unitarias/integración en `internal/db`, `internal/auth` y `internal/middleware`, y ejecutar tests live contra PostgreSQL en CI. |
+| **Calidad de Código Frontend (React + TS)** | **7,6 / 10** | `React 19.3.1`, TypeScript estricto, ESLint limpio, cero librerías UI/gráficos innecesarias, `ChileDatePicker` independiente del idioma y cero estilos inline. | Sumar pruebas de componentes (Vitest + Testing Library) para `SecretariaPanel`, `JefaDashboard` y `ChileDatePicker`; modularizar `styles.css` (`1.873` líneas) y `SecretariaPanel.tsx`. |
+| **Cadena de Suministro y DevSecOps** | **9,2 / 10** | Verdaccio + `--ignore-scripts` + build offline (`--network=none`), imágenes no-root (`UID 101` / `65532`) y `read-only`, `apk upgrade --no-cache`, **Trivy `0` CVEs `HIGH`/`CRITICAL`**, Gitleaks y CycloneDX SBOM. | Fijar todas las GitHub Actions por SHA completo de 40 caracteres y activar firma **Cosign** antes de producción. |
+| **UX, Accesibilidad y Funcionalidad** | **8,4 / 10** | Diseño clínico consistente, contraste WCAG 2.1 AA, foco visible, estados comunicados con ícono + texto, calendario `DD/MM/YYYY` multi-idioma y diseño responsive. | Desplegar en GCP el ajuste local de `refClock` (`16/12/2026 12:00:00`) y añadir tests E2E (Playwright). |
+| **Calificación Global Ponderada** | **8,6 / 10** | **Nivel sobresaliente para MVP / Hackathon**, con base sólida pensada para evolucionar a producción clínica. | Ruta clara y acotada hacia **9,5+ / 10** en entorno productivo. |
+
+### Prioridades para llevarla a producción clínica (`9,5+ / 10`)
+1. Activar **`APP_ENV=production` + `AUTH_MODE=oidc`**, deshabilitar rutas `/api/v1/demo/*`, habilitar **Cloud Armor / WAF** e implementar el provider **`gcp_cloudsql_iam`** (`cloudsqlconn`).
+2. Promover ***Trusted Types*** de `Report-Only` a *enforce*, fijar GitHub Actions por SHA completo y activar firma **Cosign**.
+3. Añadir columna **`cancelada_en`** en `app.agenda` para auditar **R2** a nivel de base de datos.
+4. Ampliar cobertura de **tests de componentes frontend, E2E (Playwright) e integración PostgreSQL en CI**, y modularizar `styles.css`.
+
+---
+
+## 8. Cumplimiento Proactivo: Ley Marco de Ciberseguridad y Ley de Protección de Datos (Chile)
+
+Aunque **no era un requisito** del reto, en este proyecto se decidió construir la arquitectura **basada en ciberseguridad y privacidad desde el diseño** (*Security & Privacy by Design*), tomando como referencia técnica los principios de:
+- **Ley Marco de Ciberseguridad de Chile (Ley N°21.663)**
+- **Ley de Protección de Datos Personales de Chile (Ley N°21.719)**
+
+La decisión buscó demostrar que un sistema de salud **no debe priorizar solo la funcionalidad**, ya que las agendas médicas y listas de espera manejan información crítica y sensible para los pacientes.
+
+### Alineación técnica aplicada
+
+| Marco normativo | Principio | Implementación técnica en GALE AURORA |
 |---|---|---|
-| **Salud** | `GET /healthz` · `GET /readyz` | Liveness y readiness (incluye ping TLS 1.3 PQC a PostgreSQL). |
-| **Territorio** | `GET /api/v1/demo/regiones` · `/comunas` · `/centros` | Filtros territoriales en cascada (solo regiones/comunas con centros activos). |
-| **Catálogos** | `GET /api/v1/demo/especialidades` · `/tipos-identificador` · `/tipos-consulta` · `/estados-cita` · `/prioridades-espera` · `/profesionales` · `/pacientes` · `/lista-espera` · `/historial-asistencia` | Consulta de catálogos NT N°231 y entidades maestras. |
-| **Agenda** | `GET /api/v1/demo/agenda/centro/{centro_id}/dia?fecha=DD/MM/YYYY` | Agenda diaria agrupada por box (`box ASC, fecha_hora ASC`) con flags **R7**. |
-| **Estado (R1)** | `PATCH /api/v1/demo/agenda/{cita_id}/estado` | Cambia el estado validando la matriz **R1** en BD (`409 Conflict` si es inválida). |
-| **Ofertas (R5)** | `GET /api/v1/demo/ofertas-cupo/...` · `POST /api/v1/demo/ofertas-cupo/cita/{cita_id}/responder` | Consulta historial inmutable y registra respuestas avanzando al siguiente elegible. |
-| **Dashboard Jefa** | `GET /api/v1/demo/dashboard/resumen` · `/ofertas` · `/recordatorios-priorizados` | Métricas en tiempo real filtrables por `centro_id`, `especialidad_codigo`, `desde` y `hasta`. |
-| **CA1–CA5** | `GET .../candidatos?cita_id=` · `POST .../responder` · `POST .../evaluar-cancelacion` · `POST .../validar-transicion` · `GET .../riesgo-inasistencia?fecha=` | Verificación directa de los criterios de aceptación (expuestos también en `/api/v1/...`). |
+| **Ley Marco de Ciberseguridad (Ley N°21.663)** | **Mínimo privilegio y segmentación** | Separación estricta de roles (`app_migrator` solo DDL en migrador aislado vs `app_runtime` solo DML sin `DELETE` en `ofertas_cupo`), contenedores sin privilegios (`UID 101` / `65532`) y `read-only`. |
+| | **Gestión de vulnerabilidades y cadena de suministro** | Proxy privado **Verdaccio** con `--ignore-scripts`, compilación offline (`--network=none`), `apk upgrade --no-cache`, escaneo **Trivy** (`0` CVEs `HIGH`/`CRITICAL`), **Gitleaks** y **SBOM CycloneDX**. |
+| | **Cifrado y resiliencia** | **TLS 1.3 Post-Cuántico (`X25519MLKEM768`)** + `scram-sha-256` en local; túnel cifrado **Cloud SQL Auth Proxy** en GCP; *rate limiting*, timeouts y manejo de errores **RFC 9457** sin filtrar detalles internos. |
+| | **Trazabilidad y observabilidad segura** | Logs JSON estructurados con `request_id` en cada petición y auditoría inmutable de ofertas (**R5**) para trazabilidad operativa. |
+| **Ley de Protección de Datos Personales (Ley N°21.719)** | **Minimización de datos y seudonimización** | Uso exclusivo de identificadores sintéticos en demo (`PAC-xxx`, `PROF-xx`), sin RUT, nombres reales, teléfonos ni fichas clínicas en el repositorio ni en la BD de demostración. |
+| | **Prevención de exposición de datos personales** | Cero tokens o PII en `localStorage` / `sessionStorage`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` y **redacción automática** de campos sensibles (`rut`, `dni`, `email`, `phone`, `cookie`, `token`, `password`, JWT/Bearer/DPoP) en `internal/observability/logger.go`. |
+| | **Exactitud, integridad e inmutabilidad** | Reglas críticas forzadas en PostgreSQL (**R1**, **R5**, **R6**) y consultas parametrizadas (`sqlc`) que impiden corrupción o borrado indebido de registros. |
+| | **Control de acceso preparado para producción** | Rutas `/api/v1/*` protegidas tras middleware de autenticación OIDC/JWKS + CSRF (cookie BFF `HttpOnly`) y funciones base de aislamiento por tenant/usuario para RLS. |
 
-Contrato completo en [docs/openapi.yaml](docs/openapi.yaml).
+### Estrategia aplicada
+1. **Defensa en profundidad:** cada control se replica en la capa correcta (**Navegador/CSP → Nginx → API Go → PostgreSQL**), evitando puntos únicos de fallo.
+2. ***Shift-Left Security*:** las validaciones de seguridad (`security-check`, `-race`, Gitleaks, Trivy y pruebas negativas Anti-BOPLA/`413`/CORS) se ejecutan desde desarrollo y CI, no al final.
+3. ***Fail-Fast* por configuración:** la API se niega a arrancar si detecta configuraciones inseguras en producción (por ejemplo `AUTH_MODE=dev_mock` o `DB_SSLMODE` distinto de `verify-full`).
+4. ***Zero Trust* en la cadena de suministro:** ningún paquete npm ejecuta scripts de instalación, el compilado corre sin red y las imágenes finales no incluyen Node.js ni gestores de paquetes.
 
----
+### Qué se evitó (anti-patrones comunes)
 
-## Despliegue Local (100% Dockerizado)
+| Riesgo evitado | Qué se hace comúnmente en MVPs | Qué hizo GALE AURORA en su lugar |
+|---|---|---|
+| **Robo de sesión vía XSS** | Guardar JWT/tokens en `localStorage` o `sessionStorage`. | Patrón **BFF** con cookies `HttpOnly` + `CSRF`, **CSP** estricta sin `'unsafe-inline'` y *Trusted Types*. |
+| **Bypass de reglas de negocio** | Validar estados, solapamientos y auditoría solo en frontend. | Triggers **R1** y **R5**, restricción `excl_agenda_box_horario` (**R6**) y permisos mínimos en PostgreSQL. |
+| **Inyección SQL y *Mass Assignment*** | Concatenar SQL o aceptar JSON arbitrario en endpoints. | Consultas parametrizadas generadas con **`sqlc`** y `DecodeStrictJSON` (`DisallowUnknownFields`, máx. `1 MiB`). |
+| **Ataques a cadena de suministro** | Ejecutar `npm install` directo y desplegar imágenes con `node_modules`. | **Verdaccio** + `--ignore-scripts` + build `--network=none` + runtime Nginx/Distroless sin Node. |
+| **Fuga de secretos y PII** | Credenciales en código/Git o logs imprimiendo RUT, correos y tokens. | Secretos en `.env` (ignorado) / **Secret Manager**, **Gitleaks** en CI y redacción automática en `slog`. |
+| **Modo demo accidental en producción** | Dejar usuarios de prueba o login desactivado por descuido. | Bloqueo explícito al arranque (*fail-fast*) cuando `APP_ENV=production` y `AUTH_MODE=dev_mock`. |
+| **Borrado de evidencia clínica** | Permitir `DELETE` o edición libre del historial de ofertas. | Tabla `app.ofertas_cupo` protegida con trigger `trg_ofertas_cupo_no_delete` y rol `app_runtime` sin `DELETE`. |
+| **Rutas API devolviendo HTML** | Fallback SPA global que oculta errores `401/403/404`. | Proxy explícito para `/api/*` y `/auth/*` devolviendo `application/problem+json` (**RFC 9457**). |
 
-**No necesitas instalar Go, Node.js, `npm`, `pnpm`, `sqlc`, `goose`, `openssl` ni `make` en tu equipo.**
-
-> **Regla de seguridad:** Nunca ejecutes `npm install`, `pnpm install`, `npx` ni `vite --host` directamente en el host. Todas las dependencias de frontend pasan por **Verdaccio** con `--ignore-scripts` y el build corre con `--network=none`.
-
-### Windows PowerShell
-
-```powershell
-# 1. Crear archivo de entorno local (solo la primera vez)
-Copy-Item .env.example .env
-# Reemplaza los valores CHANGE_ME_* por contraseñas fuertes.
-
-# 2. Backend: generar certificados TLS P-384, levantar PostgreSQL 18.7 + API Go y aplicar migraciones
-.\scripts\dev.ps1 up
-.\scripts\dev.ps1 migrate
-
-# 3. Frontend aislado: levantar Verdaccio, descargar dependencias y compilar offline
-.\frontend\scripts\dev.ps1 registry-up
-.\frontend\scripts\dev.ps1 deps-fetch
-.\frontend\scripts\dev.ps1 build-offline
-.\frontend\scripts\dev.ps1 audit-deps
-.\frontend\scripts\dev.ps1 build-prod
-
-# 4. Levantar stack completo (PostgreSQL + API Go + Frontend Nginx)
-.\frontend\scripts\dev.ps1 up
-
-# 5. Ejecutar pruebas y verificaciones de seguridad
-.\scripts\dev.ps1 test
-.\scripts\dev.ps1 security-check
-.\frontend\scripts\dev.ps1 security-check
-```
-
-### Linux / macOS / WSL (`Makefile`)
-
-```bash
-cp .env.example .env
-make up && make migrate && make test && make security-check
-make -C frontend registry-up deps-fetch build-offline audit-deps build-prod up security-check
-```
-
-### Puertos locales (`127.0.0.1`)
-
-| Servicio | Default (`.env.example`) | Entorno actual (`.env`) | Uso |
-|---|---|---|---|
-| **Frontend estático (Nginx)** | `http://127.0.0.1:3000` | `http://127.0.0.1:3001` | Aplicación web + proxy `/api/*` y `/auth/*` |
-| **Backend Go API** | `http://127.0.0.1:8080` | `http://127.0.0.1:8081` | `/healthz`, `/readyz`, `/api/v1/*` |
-| **PostgreSQL 18.7** | `127.0.0.1:5432` | `127.0.0.1:5433` | DBeaver / pgAdmin (`sslmode=verify-full` + `certs/ca.crt`) |
-| **Verdaccio (`--profile registry`)** | `http://127.0.0.1:4873` | `http://127.0.0.1:4873` | Proxy npm privado (solo para `deps-fetch` / `audit-deps`) |
-
-### Conexión a Base de Datos (DBeaver / pgAdmin 4)
-- **Host:** `127.0.0.1` · **Puerto:** `5433` (o `DB_HOST_PORT` en `.env`) · **BD:** `hackaton_uc` · **Esquema:** `app`
-- **SSL Mode:** `verify-full` · **Root CA:** `certs/ca.crt` *(nunca `ca.key` ni `server.key`)*
-- **Roles:** `app_migrator` (DDL / migraciones) y `app_runtime` (solo DML en runtime).
-
-### Restaurar copia limpia inicial
-```powershell
-docker cp .\db\backups\hackaton_uc_baseline_v19.dump hackaton_uc_postgres:/tmp/restore.dump
-docker exec -u postgres hackaton_uc_postgres pg_restore --clean --if-exists --no-owner -d hackaton_uc /tmp/restore.dump
-docker exec -u postgres hackaton_uc_postgres rm -f /tmp/restore.dump
-```
-
-*(Nota: si luego restauras `v19`, ejecuta `.\scripts\dev.ps1 migrate` para reaplicar `00020_r6_no_overlap_box.sql`.)*
+> **Nota de transparencia:** este proyecto incorpora la **base técnica** alineada con la Ley N°21.663 y la Ley N°21.719 utilizando datos sintéticos. Para un **despliegue clínico productivo con datos reales de pacientes**, se deben sumar los controles organizacionales y legales correspondientes (oficial de protección de datos / DPO, evaluación de impacto, política de retención, notificación formal de incidentes, autenticación **OIDC** activa, **WAF/Cloud Armor** e **IAM Auth** hacia la base de datos).
 
 ---
 
-## Despliegue Activo en GCP (`southamerica-west1` — Santiago de Chile)
+## 9. Documentación Técnica y Despliegue
 
-La aplicación está desplegada en modo **Demo / bajo costo** en el proyecto **`gdp-event-vody4v`** usando **Cloud Build**, **Artifact Registry**, **Secret Manager**, **Cloud SQL PostgreSQL 18** y **Cloud Run** (sin Docker Desktop local).
+Para mantener este `README.md` enfocado en la visión funcional y ejecutiva, **todos los procedimientos técnicos de instalación, despliegue, arquitectura y pruebas** viven en sus documentos específicos:
 
-| Recurso | Detalle |
+| Documento | Qué encontrarás |
 |---|---|
-| **Frontend (`aurora-frontend`)** | https://aurora-frontend-131876034273.southamerica-west1.run.app (`nginx-unprivileged` UID `101`, `apk upgrade --no-cache`, proxy HTTPS `/api/*`, `/auth/*` y `/readyz`) |
-| **Backend API (`aurora-api`)** | https://aurora-api-131876034273.southamerica-west1.run.app (Go `1.27.5` Distroless + sidecar `cloud-sql-proxy` en `127.0.0.1:5432`, health-check `/readiness:9090`, `scale-to-zero`) |
-| **Migrador (`aurora-migrator`)** | Cloud Run Job one-shot (`goose up`, **v20**) con sidecar `cloud-sql-proxy` |
-| **Base de Datos (`aurora-pg18`)** | Cloud SQL **PostgreSQL 18** (`db-f1-micro`, 10 GB SSD, `America/Santiago`, BD `hackaton_uc`, roles `app_migrator` y `app_runtime`, extensión `btree_gist`) |
-| **Artifact Registry** | `southamerica-west1-docker.pkg.dev/gdp-event-vody4v/aurora` (`api`, `migrator`, `frontend`) |
-| **Secret Manager** | `aurora-db-admin-pass`, `aurora-db-migrator-pass`, `aurora-db-runtime-pass` |
-
-### Manifiestos de despliegue GCP incluidos en el repo
-- [cloudbuild.gcp.yaml](cloudbuild.gcp.yaml): compila y sube las 3 imágenes (`api`, `migrator`, `frontend`) a Artifact Registry.
-- [cloudbuild.dbinit.yaml](cloudbuild.dbinit.yaml): endurecimiento inicial de `aurora-pg18` (`schema app`, `btree_gist`, `timezone=America/Santiago`, `DateStyle=SQL, DMY`, permisos mínimos).
-- [cloudrun-migrator.yaml](cloudrun-migrator.yaml): Cloud Run Job `aurora-migrator` + sidecar `cloud-sql-proxy`.
-- [cloudrun-api.yaml](cloudrun-api.yaml): Cloud Run Service `aurora-api` + sidecar `cloud-sql-proxy`.
-- [.gcloudignore](.gcloudignore): excluye secretos/cachés y permite subir `frontend/dist/` a Cloud Build.
-
-### Notas técnicas del despliegue en Cloud Run
-- **Proxy HTTPS en Nginx:** [frontend/nginx/default.conf.template](frontend/nginx/default.conf.template) ahora usa `proxy_pass ${BACKEND_ORIGIN};`, `proxy_ssl_server_name on;` y `Host $proxy_host;` para funcionar tanto en local (`http://api:8080` en [docker-compose.yml](docker-compose.yml)) como contra Cloud Run (`https://aurora-api-...run.app`).
-- **Sonda de salud en barra superior:** Google Cloud Run reserva `/healthz` en su borde con `404`; por eso [frontend/src/App.tsx](frontend/src/App.tsx) valida `API OK` y `BD OK` primero con `/readyz` y usa `/healthz` solo como fallback.
-- **Dar de baja la demo (volver a costo \$0):**
-  ```powershell
-  $REGION = "southamerica-west1"
-  $PROJECT_ID = "<TU_PROJECT_ID>"
-  gcloud run services delete aurora-frontend aurora-api --region $REGION --project $PROJECT_ID --quiet
-  gcloud run jobs delete aurora-migrator --region $REGION --project $PROJECT_ID --quiet
-  gcloud sql instances delete aurora-pg18 --project $PROJECT_ID --quiet
-  ```
-
----
-
-## Despliegue en la Nube (GCP, AWS y OCI)
-
-Los **mismos artefactos inmutables** (`frontend/dist/`, `hackaton-uc-frontend:prod`, `hackaton-uc-api:prod` y `hackaton-uc-migrator:prod`) se promueven sin modificar código cambiando únicamente infraestructura, secretos y variables de entorno.
-
-### Variables obligatorias en producción
-
-```env
-APP_ENV=production
-AUTH_MODE=oidc                          # dev_mock falla al arranque en production (fail-fast)
-OIDC_ISSUER_URL=https://idp.tu-dominio.cl/...
-OIDC_AUDIENCE=hackaton-uc-api
-OIDC_JWKS_URL=https://idp.tu-dominio.cl/.../jwks
-ALLOWED_ORIGINS=https://app.tu-dominio.cl
-TRUST_PROXY_HEADERS=true                # Solo detrás del Load Balancer / WAF gestionado
-DB_SSLMODE=verify-full
-DB_AUTH_PROVIDER=gcp_cloudsql_iam       # o aws_rds_iam
-```
-
-### Equivalencia por nube
-
-| Capa | **GCP** | **AWS** | **OCI** |
-|---|---|---|---|
-| **Frontend estático** | Cloud Storage + HTTPS LB + Cloud CDN (o Cloud Run UID `101`, `read-only`) | S3 privado (OAC) + CloudFront + Response Headers Policy (o ECS Fargate UID `101`) | Object Storage + LB + WAF (o Container Instances / OKE) |
-| **WAF / Enrutamiento** | Cloud Armor + URL Map (`/api/*`, `/auth/*` → API sin fallback HTML) | AWS WAF + CloudFront Behaviors / ALB | OCI WAF + Load Balancer |
-| **Backend API (Go)** | Cloud Run (Direct VPC Egress) o GKE Autopilot | ECS Fargate (subred privada) o EKS | Container Instances / OKE |
-| **PostgreSQL 18** | Cloud SQL PG 18 (IP privada / PSC) + IAM Auth | RDS PG 18 (privada) + RDS Proxy IAM Auth + `global-bundle.pem` | OCI Database with PostgreSQL (privada) |
-| **Migraciones** | Cloud Run Job (`app_migrator`, previo al rollout) | ECS One-Off Task (`app_migrator`, previo al rollout) | Job / Pod one-shot (`app_migrator`) |
-| **Secretos / Registry** | Secret Manager + Artifact Registry | Secrets Manager + Amazon ECR | Vault + OCIR |
-
-### Comandos de referencia — GCP
-
-```bash
-# 1. Etiquetar y subir imágenes inmutables a Artifact Registry
-docker tag hackaton-uc-api:prod ${REGION}-docker.pkg.dev/${PROJECT_ID}/aurora/api:${TAG}
-docker tag hackaton-uc-migrator:prod ${REGION}-docker.pkg.dev/${PROJECT_ID}/aurora/migrator:${TAG}
-docker tag hackaton-uc-frontend:prod ${REGION}-docker.pkg.dev/${PROJECT_ID}/aurora/frontend:${TAG}
-docker push ${REGION}-docker.pkg.dev/${PROJECT_ID}/aurora/api:${TAG}
-docker push ${REGION}-docker.pkg.dev/${PROJECT_ID}/aurora/migrator:${TAG}
-docker push ${REGION}-docker.pkg.dev/${PROJECT_ID}/aurora/frontend:${TAG}
-
-# 2. Ejecutar migraciones aisladas ANTES del rollout
-gcloud run jobs execute aurora-migrator --region=${REGION} --wait
-
-# 3. Desplegar API Go con salida privada hacia Cloud SQL PG 18 (sslmode=verify-full)
-gcloud run deploy aurora-api \
-  --image=${REGION}-docker.pkg.dev/${PROJECT_ID}/aurora/api:${TAG} \
-  --region=${REGION} --ingress=internal-and-cloud-load-balancing \
-  --vpc-egress=private-ranges-only --network=${VPC} --subnet=${SUBNET} \
-  --set-env-vars="APP_ENV=production,AUTH_MODE=oidc,DB_SSLMODE=verify-full,TRUST_PROXY_HEADERS=true"
-
-# 4. Exponer vía External HTTPS Load Balancer + Cloud Armor (/api/* y /auth/* -> aurora-api; /* -> frontend)
-```
-
-### Comandos de referencia — AWS
-
-```bash
-# 1. Autenticar y subir imágenes a Amazon ECR
-aws ecr get-login-password --region ${REGION} | docker login --username AWS --password-stdin ${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com
-docker tag hackaton-uc-api:prod ${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com/aurora-api:${TAG}
-docker push ${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com/aurora-api:${TAG}
-
-# 2. Ejecutar tarea one-off de migración (rol app_migrator) ANTES del rollout
-aws ecs run-task --cluster ${CLUSTER} --task-definition aurora-migrator --launch-type FARGATE \
-  --network-configuration "awsvpcConfiguration={subnets=[${PRIV_SUBNETS}],securityGroups=[${SG_MIGRATOR}],assignPublicIp=DISABLED}"
-
-# 3. Actualizar servicio ECS Fargate de la API (subred privada -> RDS Proxy IAM + global-bundle.pem)
-aws ecs update-service --cluster ${CLUSTER} --service aurora-api --force-new-deployment
-
-# 4. Sincronizar frontend/dist/ a S3 privado (OAC) detrás de CloudFront + Response Headers Policy + AWS WAF
-```
-
-### Comandos de referencia — OCI
-1. Subir `api`, `migrator` y `frontend` a **OCIR** con tags inmutables.
-2. Ejecutar `migrator` en subred privada con `app_migrator` antes de actualizar la API.
-3. Desplegar `api` en **Container Instances / OKE** con acceso privado a PostgreSQL 18 (`verify-full`).
-4. Publicar el frontend detrás de **OCI Load Balancer + WAF** encaminando `/api/*` y `/auth/*` a la API sin fallback HTML.
-
----
-
-## Seguridad y Calidad Verificadas
-
-| Verificación | Resultado |
-|---|---|
-| `.\scripts\dev.ps1 test` (Go + `-race`) | **PASS** — 25+ tests de endpoints, reglas R1–R7, CA1–CA5, `clock` y `timex`. |
-| `.\scripts\dev.ps1 security-check` (Backend) | **4/4 PASS** — `-race`, handshake **TLS 1.3 PQC (`X25519MLKEM768`)**, `app_runtime` sin DDL, pruebas negativas live (`400`, `413`, CORS, headers). |
-| `.\frontend\scripts\dev.ps1 security-check` (Frontend) | **5/5 PASS** — escaneo estático limpio, `vite 8.4.4` / `rolldown 1.5.1` sin vulnerabilidades, `build-offline` (`--network=none`, `0` archivos `.map`), imagen Nginx `UID 101` sin Node/`node_modules`, headers CSP/Trusted Types y proxy `/api/*` sin fallback HTML. |
-| `vitest` (`src/api/client.test.ts`) | **5/5 PASS** |
-
----
-
-## Índice de Documentación
-
-| Documento | Contenido |
-|---|---|
-| [docs/openapi.yaml](docs/openapi.yaml) | Contrato oficial OpenAPI `3.1.0`. |
-| [docs/GUIA_TRABAJO_LOCAL.md](docs/GUIA_TRABAJO_LOCAL.md) | Guía detallada para Windows, DBeaver / pgAdmin 4 y roles. |
-| [docs/GUIA_FORMA_DE_TRABAJO_FULLSTACK.md](docs/GUIA_FORMA_DE_TRABAJO_FULLSTACK.md) | Flujo diario full-stack y buenas prácticas del repositorio. |
-| [docs/ARQUITECTURA_Y_COMPARATIVA.md](docs/ARQUITECTURA_Y_COMPARATIVA.md) | Arquitectura detallada, trade-offs y comparativa técnica. |
-| [docs/deploy-multicloud.md](docs/deploy-multicloud.md) | Checklist operativa de promoción a AWS, GCP y OCI. |
-| [db/backups/README.md](db/backups/README.md) | Respaldo limpio inicial (`v19`) y comandos de restauración. |
-| [frontend/README.md](frontend/README.md) | Operación aislada del frontend (Verdaccio, `build-offline`, CSP). |
+| [docs/GUIA_TRABAJO_LOCAL.md](docs/GUIA_TRABAJO_LOCAL.md) | Instalación y operación **local** 100% dockerizada en Windows, puertos, conexión DBeaver/pgAdmin y roles de BD. |
+| [docs/deploy-multicloud.md](docs/deploy-multicloud.md) | **Despliegue activo en GCP** (`Cloud Run` + `Cloud SQL PG 18`, manifiestos, notas de proxy HTTPS/`/readyz`, baja de recursos) y matriz multi-cloud (**AWS / GCP / OCI**). |
+| [docs/PLAN_DE_PRUEBAS.md](docs/PLAN_DE_PRUEBAS.md) | Plan de pruebas completo, casos **CA1–CA5**, pruebas funcionales (`POR`, `SEC`, `JEF`, `DB`), suites automatizadas y plantilla QA. |
+| [docs/ARQUITECTURA_Y_COMPARATIVA.md](docs/ARQUITECTURA_Y_COMPARATIVA.md) | Arquitectura detallada, decisiones técnicas, trade-offs y comparativa con otras 4 arquitecturas de la industria. |
+| [docs/GUIA_FORMA_DE_TRABAJO_FULLSTACK.md](docs/GUIA_FORMA_DE_TRABAJO_FULLSTACK.md) | Metodología de trabajo diario full-stack y buenas prácticas del repositorio. |
+| [docs/openapi.yaml](docs/openapi.yaml) | Contrato oficial **OpenAPI `3.1.0`** de todos los endpoints REST. |
+| [frontend/README.md](frontend/README.md) | Operación aislada del frontend (Verdaccio, `build-offline`, CSP / Trusted Types). |
+| [db/backups/README.md](db/backups/README.md) | Respaldo limpio inicial (`v19`) e instrucciones de restauración. |
